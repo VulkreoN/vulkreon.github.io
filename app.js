@@ -99,6 +99,16 @@ const I18N = {
     video: { fr: "Vidéo", en: "Video" },
     items: [
       {
+        name: "MyDexPoGo", year: "2026", featured: true, badge: "live",
+        desc: {
+          fr: "PWA Pokémon GO (collections partageables temps réel via SSE/Web Push, pipeline d'événements multi-sources) doublée d'une arène PvP 1v1/3v3 jouable en temps réel contre une IA maison : moteur Rust zéro dépendance compilé en WebAssembly (Web Worker), entraîné par self-play AlphaZero (DUCT/PUCT), méta 3v3 simulée sur 5M+ combats et solveur tournoi Show 6 / Pick 3 (Nash 20×20, 26M+ matchs). Monorepo TypeScript déployable via Docker ou Kubernetes / ArgoCD.",
+          en: "Pokémon GO PWA (real-time shareable collections over SSE/Web Push, multi-source event pipeline) paired with a live 1v1/3v3 PvP arena against a custom AI: zero-dependency Rust engine compiled to WebAssembly (Web Worker), AlphaZero (DUCT/PUCT) self-play training, 3v3 meta simulated over 5M+ battles, and a Show 6 / Pick 3 tournament solver (20×20 Nash, 26M+ games). TypeScript monorepo deployable with Docker or Kubernetes / ArgoCD.",
+        },
+        tags: ["TypeScript", "React", "Hono", "PostgreSQL", "Rust", "WebAssembly", "PWA", "Docker", "Kubernetes"],
+        links: [{ kind: "visit", href: "https://pogo.remynln.fr" }, { kind: "code", href: "https://github.com/VulkreoN/pokedex-GO" }],
+        arch: "mydexpogo",
+      },
+      {
         name: "EVA Scrim Manager", year: "2025 – 2026", featured: true, badge: "live",
         desc: {
           fr: "Plateforme multi-tenant pour les communautés EVA France : un bot Discord (slash commands, annonces, auto-modération, rappels) et un dashboard web React + API Express, le tout derrière une authentification Discord OAuth2. Chaque salle a son sous-domaine et sa base de données isolée, servis par une seule instance déployée via Docker vers un registry.",
@@ -106,7 +116,7 @@ const I18N = {
         },
         tags: ["TypeScript", "Node.js", "Express", "React", "MongoDB", "Discord.js", "OAuth2", "Docker"],
         links: [{ kind: "visit", href: "https://toulouse.evascrim.com" }],
-        arch: true,
+        arch: "evascrim",
       },
       {
         name: "Job Tracker", year: "2025", wide: true,
@@ -159,12 +169,12 @@ const I18N = {
     title: { fr: "Compétences", en: "Skills" },
     lead:  { fr: "Les outils que j'utilise réellement. En surbrillance, ceux que je pratique au quotidien.", en: "The tools I actually use. Highlighted: the ones I work with daily." },
     groups: [
-      { label: { fr: "Langages", en: "Languages" }, core: ["TypeScript", "C#", "Python"], items: ["TypeScript", "JavaScript", "C#", "Python", "C++", "C", "Java", "Rust", "SQL"] },
-      { label: { fr: "Backend & API", en: "Backend & APIs" }, core: [".NET / ASP.NET", "Node.js / Express"], items: [".NET / ASP.NET", "Node.js / Express", "REST", "MongoDB", "PostgreSQL", "OAuth2"] },
-      { label: { fr: "Frontend", en: "Frontend" }, core: ["React", "Angular"], items: ["React", "Angular", "HTML / CSS", "Three.js"] },
-      { label: { fr: "IA & Data", en: "AI & Data" }, core: ["PyTorch", "Whisper"], items: ["PyTorch", "Whisper", "TensorFlow", "OpenCV"] },
-      { label: { fr: "DevOps & Cloud", en: "DevOps & Cloud" }, core: ["Docker", "Git"], items: ["Docker", "Git", "GitHub Actions", "Jenkins", "CI/CD", "Azure", "AWS", "Kubernetes (notions)"] },
-      { label: { fr: "Tests & méthodes", en: "Testing & practices" }, core: [], items: ["Jest", "Criterion", { fr: "Tests unitaires", en: "Unit testing" }, { fr: "Revues de code", en: "Code reviews" }, "GitLab issues"] },
+      { label: { fr: "Langages", en: "Languages" }, core: ["TypeScript", "C#", "Python"], items: ["TypeScript", "JavaScript", "C#", "Python", "C++", "C", "Java", "Rust", "WebAssembly", "SQL"] },
+      { label: { fr: "Backend & API", en: "Backend & APIs" }, core: [".NET / ASP.NET", "Node.js / Express"], items: [".NET / ASP.NET", "Node.js / Express", "Hono", "Drizzle ORM", "REST", "SSE", "MongoDB", "PostgreSQL", "OAuth2"] },
+      { label: { fr: "Frontend", en: "Frontend" }, core: ["React", "Angular"], items: ["React", "Angular", "Tailwind CSS", "PWA", "HTML / CSS", "Three.js"] },
+      { label: { fr: "IA & Data", en: "AI & Data" }, core: ["PyTorch", "Whisper"], items: ["PyTorch", "Whisper", "TensorFlow", "OpenCV", "MCTS / Self-play"] },
+      { label: { fr: "DevOps & Cloud", en: "DevOps & Cloud" }, core: ["Docker", "Git"], items: ["Docker", "Git", "GitHub Actions", "Jenkins", "CI/CD", "Azure", "AWS", "Kubernetes", "ArgoCD"] },
+      { label: { fr: "Tests & méthodes", en: "Testing & practices" }, core: [], items: ["Vitest", "Playwright", "Jest", "Criterion", { fr: "Tests unitaires", en: "Unit testing" }, { fr: "Revues de code", en: "Code reviews" }, "GitLab issues"] },
     ],
   },
   education: {
@@ -220,38 +230,70 @@ function renderExperience() {
 }
 
 const ARCH = {
-  fr: `
-    <div class="arch" aria-label="Architecture multi-tenant">
-      <div class="arch-row">
-        <div class="arch-node">toulouse.evascrim.com</div>
-        <div class="arch-node">paris.evascrim.com</div>
-        <div class="arch-node">…</div>
-      </div>
-      <div class="arch-link">↓ DNS wildcard · hostname → tenant</div>
-      <div class="arch-row"><div class="arch-node is-hub">Express API + bot Discord<small>une seule instance</small></div></div>
-      <div class="arch-link">↓ modèles injectés par tenant</div>
-      <div class="arch-row">
-        <div class="arch-node">MongoDB<small>toulouse</small></div>
-        <div class="arch-node">MongoDB<small>paris</small></div>
-        <div class="arch-node">MongoDB<small>…</small></div>
-      </div>
-    </div>`,
-  en: `
-    <div class="arch" aria-label="Multi-tenant architecture">
-      <div class="arch-row">
-        <div class="arch-node">toulouse.evascrim.com</div>
-        <div class="arch-node">paris.evascrim.com</div>
-        <div class="arch-node">…</div>
-      </div>
-      <div class="arch-link">↓ wildcard DNS · hostname → tenant</div>
-      <div class="arch-row"><div class="arch-node is-hub">Express API + Discord bot<small>single instance</small></div></div>
-      <div class="arch-link">↓ per-tenant models injected</div>
-      <div class="arch-row">
-        <div class="arch-node">MongoDB<small>toulouse</small></div>
-        <div class="arch-node">MongoDB<small>paris</small></div>
-        <div class="arch-node">MongoDB<small>…</small></div>
-      </div>
-    </div>`,
+  evascrim: {
+    fr: `
+      <div class="arch" aria-label="Architecture multi-tenant">
+        <div class="arch-row">
+          <div class="arch-node">toulouse.evascrim.com</div>
+          <div class="arch-node">paris.evascrim.com</div>
+          <div class="arch-node">…</div>
+        </div>
+        <div class="arch-link">↓ DNS wildcard · hostname → tenant</div>
+        <div class="arch-row"><div class="arch-node is-hub">Express API + bot Discord<small>une seule instance</small></div></div>
+        <div class="arch-link">↓ modèles injectés par tenant</div>
+        <div class="arch-row">
+          <div class="arch-node">MongoDB<small>toulouse</small></div>
+          <div class="arch-node">MongoDB<small>paris</small></div>
+          <div class="arch-node">MongoDB<small>…</small></div>
+        </div>
+      </div>`,
+    en: `
+      <div class="arch" aria-label="Multi-tenant architecture">
+        <div class="arch-row">
+          <div class="arch-node">toulouse.evascrim.com</div>
+          <div class="arch-node">paris.evascrim.com</div>
+          <div class="arch-node">…</div>
+        </div>
+        <div class="arch-link">↓ wildcard DNS · hostname → tenant</div>
+        <div class="arch-row"><div class="arch-node is-hub">Express API + Discord bot<small>single instance</small></div></div>
+        <div class="arch-link">↓ per-tenant models injected</div>
+        <div class="arch-row">
+          <div class="arch-node">MongoDB<small>toulouse</small></div>
+          <div class="arch-node">MongoDB<small>paris</small></div>
+          <div class="arch-node">MongoDB<small>…</small></div>
+        </div>
+      </div>`,
+  },
+  mydexpogo: {
+    fr: `
+      <div class="arch" aria-label="Architecture MyDexPoGo">
+        <div class="arch-row">
+          <div class="arch-node">React 19 PWA<small>hors-ligne · IndexedDB</small></div>
+          <div class="arch-node">Moteur PvP Rust → WASM<small>3v3 temps réel · AlphaZero · Show 6 Nash</small></div>
+        </div>
+        <div class="arch-link">↕ Caddy HTTPS · REST · SSE · Web Push</div>
+        <div class="arch-row"><div class="arch-node is-hub">API Hono + Drizzle<small>Docker · Kubernetes · ArgoCD</small></div></div>
+        <div class="arch-link">↓ données &amp; jobs planifiés</div>
+        <div class="arch-row">
+          <div class="arch-node">PostgreSQL 17<small>comptes · listes · amis</small></div>
+          <div class="arch-node">Pipeline data<small>PokeMiners · Leek Duck · PvPoke</small></div>
+        </div>
+      </div>`,
+    en: `
+      <div class="arch" aria-label="MyDexPoGo architecture">
+        <div class="arch-row">
+          <div class="arch-node">React 19 PWA<small>offline · IndexedDB</small></div>
+          <div class="arch-node">Rust → WASM PvP engine<small>live 3v3 · AlphaZero · Show 6 Nash</small></div>
+        </div>
+        <div class="arch-link">↕ Caddy HTTPS · REST · SSE · Web Push</div>
+        <div class="arch-row"><div class="arch-node is-hub">Hono API + Drizzle<small>Docker · Kubernetes · ArgoCD</small></div></div>
+        <div class="arch-link">↓ data &amp; scheduled jobs</div>
+        <div class="arch-row">
+          <div class="arch-node">PostgreSQL 17<small>accounts · lists · friends</small></div>
+          <div class="arch-node">Data pipeline<small>PokeMiners · Leek Duck · PvPoke</small></div>
+        </div>
+      </div>`,
+  },
 };
 
 function renderProjects() {
@@ -263,7 +305,7 @@ function renderProjects() {
     const links = p.links.map((l) => `<a href="${esc(l.href)}" target="_blank" rel="noopener">${esc(t(P[l.kind], lang))}</a>`).join("");
     const body = `
       <p class="project-desc">${esc(t(p.desc, lang))}</p>
-      ${p.arch ? ARCH[lang] : ""}`;
+      ${p.arch ? ARCH[p.arch][lang] : ""}`;
     return `
       <article class="${cls}">
         <div class="project-head">
