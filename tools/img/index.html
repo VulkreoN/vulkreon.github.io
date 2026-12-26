@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Images en lot — Daily Tools</title>
+  <meta name="description" content="Convertir, compresser, redimensionner des images en lot (WebP, JPEG, PNG, AVIF) et supprimer leurs métadonnées EXIF/GPS 100 % localement." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wdth,wght@12..96,75..100,600..800&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <script>(function(){try{var th=localStorage.getItem("theme");if(th==="dark"||th==="light")document.documentElement.dataset.theme=th;}catch(e){}})();</script>
+  <link rel="stylesheet" href="../shared.css" />
+  <style>
+    .img-grid { display: grid; gap: 10px; }
+    .img-card {
+      display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; gap: 14px; align-items: center;
+      padding: 10px 14px; background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--r-sm);
+    }
+    .img-card img { width: 64px; height: 64px; object-fit: cover; border-radius: 8px; background: #fff; border: 1px solid var(--line); }
+    .img-info { min-width: 0; display: grid; gap: 3px; }
+    .img-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .img-stats { font-size: 13px; color: var(--ink-2); display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    @media (max-width: 600px) {
+      .img-card { grid-template-columns: 52px minmax(0, 1fr); }
+      .img-card .row { grid-column: 1 / -1; }
+    }
+  </style>
+</head>
+<body>
+<main class="tool-main">
+  <section class="tool-head">
+    <h1>Images en lot</h1>
+    <p>Convertis en WebP, JPEG, PNG ou AVIF, redimensionne et compresse plusieurs images d'un coup. Le ré-encodage Canvas supprime automatiquement toutes les métadonnées EXIF / GPS.</p>
+  </section>
+
+  <div class="panel">
+    <div class="dropzone" id="img-drop" tabindex="0" role="button">
+      <input type="file" id="img-input" accept="image/*" multiple />
+      <strong>Dépose une ou plusieurs images ici</strong>
+      <span>PNG, JPEG, WebP, GIF, AVIF… — traitement 100 % navigateur, EXIF/GPS supprimés.</span>
+    </div>
+
+    <div class="grid-3">
+      <div class="field">
+        <label for="img-fmt">Format de sortie</label>
+        <select id="img-fmt" class="input">
+          <option value="image/webp" selected>WebP (recommandé)</option>
+          <option value="image/jpeg">JPEG</option>
+          <option value="image/png">PNG (sans perte)</option>
+          <option value="image/avif" id="opt-avif">AVIF</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="img-q">Qualité <span id="img-q-val">82 %</span></label>
+        <input type="range" id="img-q" min="10" max="100" value="82" />
+      </div>
+      <div class="field">
+        <label for="img-maxw">Largeur max (px, vide = inchangée)</label>
+        <input type="number" id="img-maxw" class="input" placeholder="ex. 1920" min="16" max="10000" />
+      </div>
+    </div>
+
+    <div class="row-between" id="img-bar" hidden>
+      <div class="row">
+        <span class="tag is-ok" id="img-summary">0 image</span>
+        <span class="tag">EXIF / GPS nettoyés</span>
+      </div>
+      <div class="row">
+        <button type="button" class="btn btn-sm btn-danger" id="img-clear">Vider</button>
+        <button type="button" class="btn btn-primary" id="img-zip">Tout télécharger en ZIP</button>
+      </div>
+    </div>
+
+    <div class="img-grid" id="img-list"></div>
+  </div>
+</main>
+
+<script type="module">
+  import { initToolPage, bindDropzone, loadScript, downloadBlob, fmtBytes, toast, $, esc } from "../shared.js";
+  initToolPage({ title: "Images en lot" });
+
+  const JSZIP_URL = "https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js";
+  const EXT = { "image/webp": "webp", "image/jpeg": "jpg", "image/png": "png", "image/avif": "avif" };
+
+  // Detect browser AVIF encode support
+  (() => {
+    const c = document.createElement("canvas");
+    c.width = 2; c.height = 2;
+    c.toBlob((b) => {
+      if (!b || b.type !== "image/avif") {
+        $("#opt-avif").disabled = true;
+        $("#opt-avif").textContent = "AVIF (non supporté par ce navigateur)";
+      }
+    }, "image/avif");
+  })();
+
+  let items = []; // { id, file, bmp, outBlob, outUrl, outName, outW, outH }
+  let uid = 1;
+
+  async function processOne(it) {
+    const mime = $("#img-fmt").value;
+    const quality = Number($("#img-q").value) / 100;
+    const maxW = Number($("#img-maxw").value) || 0;
+    let w = it.bmp.width;
+    let h = it.bmp.height;
+    if (maxW > 0 && w > maxW) {
+      h = Math.round((h * maxW) / w);
+      w = maxW;
+    }
+    const c = document.createElement("canvas");
+    c.width = w; c.height = h;
+    const ctx = c.getContext("2d");
+    if (mime === "image/jpeg") {
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, w, h);
+    }
+    ctx.drawImage(it.bmp, 0, 0, w, h);
+    const blob = await new Promise((res) => c.toBlob(res, mime, quality));
+    if (it.outUrl) URL.revokeObjectURL(it.outUrl);
+    it.outBlob = blob;
+    it.outUrl = URL.createObjectURL(blob);
+    it.outW = w; it.outH = h;
+    it.outName = `${it.file.name.replace(/\.[^.]+$/, "")}.${EXT[mime] || "img"}`;
+  }
+
+  async function reprocessAll() {
+    $("#img-q-val").textContent = `${$("#img-q").value} %`;
+    $("#img-q").disabled = $("#img-fmt").value === "image/png";
+    for (const it of items) await processOne(it);
+    render();
+  }
+
+  function render() {
+    $("#img-bar").hidden = items.length === 0;
+    const totalIn = items.reduce((s, x) => s + x.file.size, 0);
+    const totalOut = items.reduce((s, x) => s + (x.outBlob?.size || 0), 0);
+    const saved = totalIn ? Math.round(((totalIn - totalOut) / totalIn) * 100) : 0;
+    $("#img-summary").textContent = `${items.length} image${items.length > 1 ? "s" : ""} · ${fmtBytes(totalIn)} → ${fmtBytes(totalOut)} (${saved >= 0 ? "-" + saved : "+" + Math.abs(saved)} %)`;
+
+    $("#img-list").innerHTML = items.map((it) => {
+      const pct = it.file.size ? Math.round(((it.file.size - it.outBlob.size) / it.file.size) * 100) : 0;
+      const badgeCls = pct >= 0 ? "is-ok" : "is-warn";
+      return `
+        <div class="img-card" data-id="${it.id}">
+          <img src="${it.outUrl}" alt="" />
+          <div class="img-info">
+            <span class="img-name" title="${esc(it.outName)}">${esc(it.outName)}</span>
+            <div class="img-stats">
+              <span>${it.bmp.width}×${it.bmp.height} → ${it.outW}×${it.outH}</span>
+              <span>${fmtBytes(it.file.size)} → <b>${fmtBytes(it.outBlob.size)}</b></span>
+              <span class="tag ${badgeCls}">${pct >= 0 ? `-${pct} %` : `+${Math.abs(pct)} %`}</span>
+            </div>
+          </div>
+          <div class="row">
+            <button type="button" class="btn btn-sm btn-primary" data-act="dl">Télécharger</button>
+            <button type="button" class="btn btn-sm" data-act="rm">✕</button>
+          </div>
+        </div>`;
+    }).join("");
+  }
+
+  bindDropzone($("#img-drop"), $("#img-input"), async (files) => {
+    for (const file of files) {
+      if (!file.type.startsWith("image/")) continue;
+      try {
+        const bmp = await createImageBitmap(file);
+        const it = { id: uid++, file, bmp, outBlob: null, outUrl: null, outName: "", outW: 0, outH: 0 };
+        await processOne(it);
+        items.push(it);
+      } catch {
+        toast(`Impossible de lire ${file.name}`);
+      }
+    }
+    render();
+  });
+
+  $("#img-list").addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-act]");
+    const card = e.target.closest(".img-card");
+    if (!btn || !card) return;
+    const idx = items.findIndex((x) => x.id === Number(card.dataset.id));
+    if (idx < 0) return;
+    if (btn.dataset.act === "dl") downloadBlob(items[idx].outBlob, items[idx].outName);
+    if (btn.dataset.act === "rm") {
+      if (items[idx].outUrl) URL.revokeObjectURL(items[idx].outUrl);
+      items[idx].bmp.close?.();
+      items.splice(idx, 1);
+      render();
+    }
+  });
+
+  ["img-fmt", "img-q", "img-maxw"].forEach((id) => $(`#${id}`).addEventListener("change", reprocessAll));
+  $("#img-q").addEventListener("input", () => { $("#img-q-val").textContent = `${$("#img-q").value} %`; });
+  $("#img-clear").addEventListener("click", () => {
+    items.forEach((x) => { if (x.outUrl) URL.revokeObjectURL(x.outUrl); x.bmp.close?.(); });
+    items = [];
+    render();
+  });
+
+  $("#img-zip").addEventListener("click", async () => {
+    if (!items.length) return;
+    if (items.length === 1) { downloadBlob(items[0].outBlob, items[0].outName); return; }
+    await loadScript(JSZIP_URL);
+    const zip = new window.JSZip();
+    const seen = new Map();
+    for (const it of items) {
+      const n = seen.get(it.outName) || 0;
+      seen.set(it.outName, n + 1);
+      const fname = n ? it.outName.replace(/(\.[^.]+)$/, `-${n}$1`) : it.outName;
+      zip.file(fname, it.outBlob);
+    }
+    downloadBlob(await zip.generateAsync({ type: "blob" }), "images-compressees.zip");
+    toast("Archive ZIP téléchargée !");
+  });
+</script>
+</body>
+</html>

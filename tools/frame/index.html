@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Extracteur de frame vidéo — Daily Tools</title>
+  <meta name="description" content="Avancer image par image dans une vidéo et extraire une capture PNG/JPEG/WebP à la résolution native exacte, 100 % localement." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wdth,wght@12..96,75..100,600..800&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <script>(function(){try{var th=localStorage.getItem("theme");if(th==="dark"||th==="light")document.documentElement.dataset.theme=th;}catch(e){}})();</script>
+  <link rel="stylesheet" href="../shared.css" />
+  <style>
+    video { width: 100%; max-height: 440px; border-radius: var(--r-sm); background: #000; display: block; }
+    .shots-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 12px; }
+    .shot-card {
+      background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--r-sm);
+      padding: 10px; display: grid; gap: 8px;
+    }
+    .shot-card img { width: 100%; aspect-ratio: 16 / 9; object-fit: contain; background: #000; border-radius: 6px; }
+  </style>
+</head>
+<body>
+<main class="tool-main">
+  <section class="tool-head">
+    <h1>Extracteur de frame vidéo</h1>
+    <p>Avance image par image (flèches <code>←</code> / <code>→</code>) et capture une frame nette à la résolution native exacte de la vidéo, instantanément sans FFmpeg.</p>
+  </section>
+
+  <div class="panel">
+    <div class="dropzone" id="fr-drop" tabindex="0" role="button" style="padding:20px">
+      <input type="file" id="fr-input" accept="video/*" />
+      <strong>Dépose une vidéo (MP4, MOV, WebM…)</strong>
+      <span id="fr-meta">Aucun fichier chargé</span>
+    </div>
+
+    <div id="fr-work" class="stack" style="gap:14px" hidden>
+      <video id="fr-vid" controls playsinline></video>
+
+      <div class="field">
+        <label for="fr-seek">Position <span id="fr-time" class="mono">0:00.000</span></label>
+        <input type="range" id="fr-seek" min="0" max="10" step="0.01" value="0" />
+      </div>
+
+      <div class="row-between">
+        <div class="row" style="gap:6px">
+          <button type="button" class="btn btn-sm" data-step="-5">-5 s</button>
+          <button type="button" class="btn btn-sm" data-step="-1">-1 s</button>
+          <button type="button" class="btn btn-sm" data-step="-0.0333">-1 frame</button>
+          <button type="button" class="btn btn-sm" data-step="0.0333">+1 frame</button>
+          <button type="button" class="btn btn-sm" data-step="1">+1 s</button>
+          <button type="button" class="btn btn-sm" data-step="5">+5 s</button>
+        </div>
+        <div class="row">
+          <select id="fr-fmt" class="input" style="width:auto">
+            <option value="image/png" selected>PNG (sans perte)</option>
+            <option value="image/jpeg">JPEG (92 %)</option>
+            <option value="image/webp">WebP (92 %)</option>
+          </select>
+          <button type="button" class="btn btn-primary" id="fr-snap">Capturer la frame</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="panel" id="fr-gallery-panel" hidden>
+    <div class="row-between">
+      <h2 class="panel-title">Captures <span class="tag" id="fr-count">0</span></h2>
+      <div class="row">
+        <button type="button" class="btn btn-sm btn-danger" id="fr-clear">Vider</button>
+        <button type="button" class="btn btn-sm btn-primary" id="fr-zip" hidden>Tout en ZIP</button>
+      </div>
+    </div>
+    <div class="shots-grid" id="fr-gallery"></div>
+  </div>
+</main>
+
+<script type="module">
+  import { initToolPage, bindDropzone, loadScript, downloadBlob, fmtBytes, toast, $, esc } from "../shared.js";
+  initToolPage({ title: "Frame vidéo" });
+
+  const JSZIP_URL = "https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js";
+  const EXT = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp" };
+  const vid = $("#fr-vid");
+
+  let vidUrl = null;
+  let baseName = "video";
+  let shots = []; // { id, blob, url, name, time }
+  let uid = 1;
+
+  function fmtMs(sec) {
+    const m = Math.floor(sec / 60);
+    const s = (sec % 60).toFixed(3).padStart(6, "0");
+    return `${m}:${s}`;
+  }
+
+  function syncTime() {
+    $("#fr-time").textContent = `${fmtMs(vid.currentTime)} / ${fmtMs(vid.duration || 0)}`;
+    $("#fr-seek").value = vid.currentTime.toFixed(3);
+  }
+
+  bindDropzone($("#fr-drop"), $("#fr-input"), ([file]) => {
+    if (!file) return;
+    baseName = file.name.replace(/\.[^.]+$/, "");
+    if (vidUrl) URL.revokeObjectURL(vidUrl);
+    vidUrl = URL.createObjectURL(file);
+    vid.src = vidUrl;
+    vid.onloadedmetadata = () => {
+      $("#fr-meta").textContent = `${file.name} · ${vid.videoWidth}×${vid.videoHeight} px · ${fmtMs(vid.duration)}`;
+      $("#fr-seek").max = vid.duration;
+      $("#fr-work").hidden = false;
+      syncTime();
+    };
+  });
+
+  vid.addEventListener("timeupdate", syncTime);
+  vid.addEventListener("seeked", syncTime);
+  $("#fr-seek").addEventListener("input", (e) => {
+    vid.pause();
+    vid.currentTime = Number(e.target.value);
+  });
+
+  function stepBy(delta) {
+    if (!vid.duration) return;
+    vid.pause();
+    vid.currentTime = Math.max(0, Math.min(vid.duration, vid.currentTime + delta));
+  }
+
+  document.querySelectorAll("[data-step]").forEach((b) => {
+    b.addEventListener("click", () => stepBy(Number(b.dataset.step)));
+  });
+
+  window.addEventListener("keydown", (e) => {
+    if (!vid.duration || e.target.matches("input, select, textarea")) return;
+    if (e.key === "ArrowLeft") { e.preventDefault(); stepBy(e.shiftKey ? -1 : -1 / 30); }
+    else if (e.key === "ArrowRight") { e.preventDefault(); stepBy(e.shiftKey ? 1 : 1 / 30); }
+  });
+
+  function renderGallery() {
+    $("#fr-gallery-panel").hidden = shots.length === 0;
+    $("#fr-count").textContent = `${shots.length}`;
+    $("#fr-zip").hidden = shots.length < 2;
+    $("#fr-gallery").innerHTML = shots.map((s) => `
+      <div class="shot-card" data-id="${s.id}">
+        <img src="${s.url}" alt="${esc(s.name)}" />
+        <div class="row-between" style="font-size:12.5px">
+          <span class="mono">${esc(s.time)}</span>
+          <span class="muted">${fmtBytes(s.blob.size)}</span>
+        </div>
+        <div class="row">
+          <button type="button" class="btn btn-sm btn-primary" style="flex:1" data-act="dl">Télécharger</button>
+          <button type="button" class="btn btn-sm" data-act="rm">✕</button>
+        </div>
+      </div>`).join("");
+  }
+
+  $("#fr-snap").addEventListener("click", async () => {
+    if (!vid.videoWidth) return;
+    const mime = $("#fr-fmt").value;
+    const c = document.createElement("canvas");
+    c.width = vid.videoWidth;
+    c.height = vid.videoHeight;
+    c.getContext("2d").drawImage(vid, 0, 0, c.width, c.height);
+    const blob = await new Promise((res) => c.toBlob(res, mime, 0.92));
+    const ts = fmtMs(vid.currentTime);
+    const safeTs = ts.replace(/[:.]/g, "-");
+    const name = `${baseName}-${safeTs}.${EXT[mime] || "png"}`;
+    shots.unshift({ id: uid++, blob, url: URL.createObjectURL(blob), name, time: ts });
+    renderGallery();
+    toast(`Frame capturée (${c.width}×${c.height})`);
+  });
+
+  $("#fr-gallery").addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-act]");
+    const card = e.target.closest(".shot-card");
+    if (!btn || !card) return;
+    const idx = shots.findIndex((s) => s.id === Number(card.dataset.id));
+    if (idx < 0) return;
+    if (btn.dataset.act === "dl") downloadBlob(shots[idx].blob, shots[idx].name);
+    else if (btn.dataset.act === "rm") { URL.revokeObjectURL(shots[idx].url); shots.splice(idx, 1); renderGallery(); }
+  });
+
+  $("#fr-clear").addEventListener("click", () => {
+    shots.forEach((s) => URL.revokeObjectURL(s.url));
+    shots = [];
+    renderGallery();
+  });
+
+  $("#fr-zip").addEventListener("click", async () => {
+    await loadScript(JSZIP_URL);
+    const zip = new window.JSZip();
+    shots.forEach((s) => zip.file(s.name, s.blob));
+    downloadBlob(await zip.generateAsync({ type: "blob" }), `${baseName}-frames.zip`);
+  });
+</script>
+</body>
+</html>

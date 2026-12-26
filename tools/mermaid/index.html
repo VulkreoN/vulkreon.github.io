@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Éditeur Mermaid → SVG / PNG — Daily Tools</title>
+  <meta name="description" content="Écrire des diagrammes Mermaid (flowchart, séquence, ER, architecture) en direct et exporter en SVG vectoriel ou PNG haute définition." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wdth,wght@12..96,75..100,600..800&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <script>(function(){try{var th=localStorage.getItem("theme");if(th==="dark"||th==="light")document.documentElement.dataset.theme=th;}catch(e){}})();</script>
+  <link rel="stylesheet" href="../shared.css" />
+  <style>
+    .mm-stage {
+      background: #ffffff; border: 1px solid var(--line); border-radius: var(--r-sm);
+      padding: 20px; min-height: 440px; display: grid; place-items: center; overflow: auto;
+    }
+    .mm-stage.is-dark { background: #16181f; }
+    .mm-stage svg { max-width: 100%; height: auto; }
+  </style>
+</head>
+<body>
+<main class="tool-main">
+  <section class="tool-head">
+    <h1>Éditeur Mermaid → SVG / PNG</h1>
+    <p>Écris un schéma d'architecture, flowchart ou diagramme de séquence en Mermaid et exporte-le en SVG vectoriel ou PNG 2× pour un README ou une doc technique.</p>
+  </section>
+
+  <div class="row-between">
+    <div class="row" style="gap:6px">
+      <button type="button" class="btn btn-sm" data-tpl="flow">Flowchart</button>
+      <button type="button" class="btn btn-sm" data-tpl="seq">Séquence</button>
+      <button type="button" class="btn btn-sm" data-tpl="er">BDD / ER</button>
+      <button type="button" class="btn btn-sm" data-tpl="state">États</button>
+    </div>
+    <div class="row">
+      <select id="mm-theme" class="input" style="width:auto">
+        <option value="default" selected>Thème clair</option>
+        <option value="neutral">Neutre (print)</option>
+        <option value="dark">Sombre</option>
+      </select>
+      <button type="button" class="btn btn-sm" id="mm-cp">Copier SVG</button>
+      <button type="button" class="btn btn-sm" id="mm-svg">SVG</button>
+      <button type="button" class="btn btn-sm btn-primary" id="mm-png">PNG 2×</button>
+    </div>
+  </div>
+
+  <div class="alert is-err" id="mm-err" hidden></div>
+
+  <div class="grid-2">
+    <div class="panel" style="padding:12px">
+      <textarea id="mm-src" class="input mono" style="min-height:460px" spellcheck="false"></textarea>
+    </div>
+    <div class="panel" style="padding:12px">
+      <div class="mm-stage" id="mm-stage">
+        <span class="muted">Chargement de Mermaid…</span>
+      </div>
+    </div>
+  </div>
+</main>
+
+<script type="module">
+  import { initToolPage, downloadBlob, copyText, toast, $ } from "../shared.js";
+  initToolPage({ title: "Mermaid" });
+
+  const TEMPLATES = {
+    flow: `flowchart LR
+  Client["React PWA"] -->|HTTPS| Proxy["Caddy"]
+  Proxy -->|/api| API["Hono API"]
+  API --> DB[("PostgreSQL 17")]
+  Client -.->|Web Worker| WASM["Rust WASM Engine"]`,
+    seq: `sequenceDiagram
+  participant U as Utilisateur
+  participant F as Front PWA
+  participant A as API
+  U->>F: Action
+  F->>A: POST /api/lists
+  A-->>F: 201 Created
+  A-->>F: Event SSE (sync amis)`,
+    er: `erDiagram
+  USER ||--o{ LIST : owns
+  LIST ||--o{ ENTRY : contains
+  USER {
+    uuid id PK
+    string username
+  }
+  LIST {
+    uuid id PK
+    string title
+  }`,
+    state: `stateDiagram-v2
+  [*] --> Idle
+  Idle --> Loading : fetch()
+  Loading --> Ready : 200 OK
+  Loading --> Error : timeout
+  Error --> Loading : retry`,
+  };
+
+  let mermaid = null;
+  let lastSvg = "";
+  let renderSeq = 0;
+  let timer = null;
+
+  async function ensureMermaid() {
+    if (mermaid) return mermaid;
+    const mod = await import("https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs");
+    mermaid = mod.default;
+    return mermaid;
+  }
+
+  async function render() {
+    const code = $("#mm-src").value.trim();
+    if (!code) { $("#mm-stage").innerHTML = `<span class="muted">Saisis du Mermaid à gauche.</span>`; lastSvg = ""; return; }
+    const theme = $("#mm-theme").value;
+    $("#mm-stage").classList.toggle("is-dark", theme === "dark");
+
+    try {
+      const mm = await ensureMermaid();
+      // htmlLabels: false avoids <foreignObject> so Canvas PNG export never taints
+      mm.initialize({ startOnLoad: false, theme, securityLevel: "strict", flowchart: { htmlLabels: false } });
+      const id = `mm-svg-${++renderSeq}`;
+      const { svg } = await mm.render(id, code);
+      lastSvg = svg;
+      $("#mm-stage").innerHTML = svg;
+      $("#mm-err").hidden = true;
+    } catch (e) {
+      $("#mm-err").textContent = e.message || String(e);
+      $("#mm-err").hidden = false;
+      // Clean temporary error SVG nodes Mermaid may append to body
+      document.querySelectorAll(`[id^="dmm-svg-"]`).forEach((n) => n.remove());
+    }
+  }
+
+  function scheduleRender() {
+    clearTimeout(timer);
+    timer = setTimeout(render, 220);
+  }
+
+  $("#mm-src").value = TEMPLATES.flow;
+  $("#mm-src").addEventListener("input", scheduleRender);
+  $("#mm-theme").addEventListener("change", render);
+  document.querySelectorAll("[data-tpl]").forEach((b) => {
+    b.addEventListener("click", () => { $("#mm-src").value = TEMPLATES[b.dataset.tpl]; render(); });
+  });
+
+  $("#mm-cp").addEventListener("click", () => { if (lastSvg) copyText(lastSvg, "SVG copié !"); });
+  $("#mm-svg").addEventListener("click", () => {
+    if (!lastSvg) return;
+    downloadBlob(new Blob([lastSvg], { type: "image/svg+xml;charset=utf-8" }), "diagram.svg");
+  });
+
+  $("#mm-png").addEventListener("click", () => {
+    const svgEl = $("#mm-stage svg");
+    if (!svgEl) return;
+    const rect = svgEl.getBoundingClientRect();
+    const w = Math.max(100, Math.round(rect.width));
+    const h = Math.max(100, Math.round(rect.height));
+    const clone = svgEl.cloneNode(true);
+    clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+    clone.setAttribute("width", String(w));
+    clone.setAttribute("height", String(h));
+    const xml = new XMLSerializer().serializeToString(clone);
+    const dataUrl = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(xml);
+    const img = new Image();
+    img.onload = () => {
+      const scale = 2;
+      const c = document.createElement("canvas");
+      c.width = w * scale; c.height = h * scale;
+      const ctx = c.getContext("2d");
+      ctx.fillStyle = $("#mm-theme").value === "dark" ? "#16181f" : "#ffffff";
+      ctx.fillRect(0, 0, c.width, c.height);
+      ctx.drawImage(img, 0, 0, c.width, c.height);
+      c.toBlob((blob) => {
+        if (!blob) { toast("Export PNG bloqué par le navigateur (utilise SVG)"); return; }
+        downloadBlob(blob, "diagram.png");
+        toast("PNG 2× téléchargé !");
+      }, "image/png");
+    };
+    img.onerror = () => toast("Export PNG impossible sur ce schéma (utilise SVG)");
+    img.src = dataUrl;
+  });
+
+  render();
+</script>
+</body>
+</html>

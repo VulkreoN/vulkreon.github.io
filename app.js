@@ -190,6 +190,9 @@ const I18N = {
     title: { fr: "On en parle ?", en: "Let's talk." },
     lead:  { fr: "Je suis disponible immédiatement, où que soit le poste. Un mail suffit.", en: "I'm available right away, wherever the role is. An email is all it takes." },
   },
+  footer: {
+    tools: { fr: "Daily Tools", en: "Daily Tools" },
+  },
 };
 
 // ---------------------------------------------------------------------------

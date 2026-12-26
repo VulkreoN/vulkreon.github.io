@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>JSON → TypeScript / Zod &amp; YAML — Daily Tools</title>
+  <meta name="description" content="Convertir un JSON en interfaces TypeScript ou schéma Zod, et convertir JSON ↔ YAML 100 % localement." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wdth,wght@12..96,75..100,600..800&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <script>(function(){try{var th=localStorage.getItem("theme");if(th==="dark"||th==="light")document.documentElement.dataset.theme=th;}catch(e){}})();</script>
+  <link rel="stylesheet" href="../shared.css" />
+</head>
+<body>
+<main class="tool-main">
+  <section class="tool-head">
+    <h1>JSON → TypeScript / Zod &amp; YAML</h1>
+    <p>Colle une réponse d'API JSON pour générer directement les <code>interface</code> TypeScript ou un schéma <code>Zod</code>, ou convertis JSON ↔ YAML (Docker / Kubernetes).</p>
+  </section>
+
+  <div class="row-between">
+    <div class="tabs" role="tablist">
+      <button type="button" class="tab is-active" data-mode="ts">JSON → TypeScript</button>
+      <button type="button" class="tab" data-mode="zod">JSON → Zod</button>
+      <button type="button" class="tab" data-mode="yaml">JSON → YAML</button>
+      <button type="button" class="tab" data-mode="json">YAML → JSON</button>
+    </div>
+    <div class="row">
+      <input type="text" id="cv-root" class="input mono" style="width:140px; padding:6px 10px" value="Root" title="Nom du type racine" />
+      <button type="button" class="btn btn-sm" id="cv-sample">Exemple</button>
+    </div>
+  </div>
+
+  <div class="alert is-err" id="cv-err" hidden></div>
+
+  <div class="grid-2">
+    <div class="panel">
+      <div class="row-between">
+        <strong id="cv-in-lbl">Entrée (JSON)</strong>
+        <button type="button" class="btn btn-sm" id="cv-clear">Vider</button>
+      </div>
+      <textarea id="cv-in" class="input mono" style="min-height: 420px" spellcheck="false"></textarea>
+    </div>
+
+    <div class="panel">
+      <div class="row-between">
+        <strong id="cv-out-lbl">Sortie (TypeScript)</strong>
+        <div class="row">
+          <button type="button" class="btn btn-sm" id="cv-cp">Copier</button>
+          <button type="button" class="btn btn-sm btn-primary" id="cv-dl">Télécharger</button>
+        </div>
+      </div>
+      <textarea id="cv-out" class="input mono" style="min-height: 420px" readonly spellcheck="false"></textarea>
+    </div>
+  </div>
+</main>
+
+<script type="module">
+  import { initToolPage, loadScript, copyText, downloadBlob, $ } from "../shared.js";
+  initToolPage({ title: "JSON → TS / Zod / YAML" });
+
+  const YAML_URL = "https://cdn.jsdelivr.net/npm/js-yaml@4.1.0/dist/js-yaml.min.js";
+  let mode = "ts";
+
+  const SAMPLE_JSON = `{
+  "id": "550e8400-e29b-41d4-a716-446655440000",
+  "name": "MyDexPoGo",
+  "version": 1.11,
+  "live": true,
+  "owner": {
+    "username": "vulk",
+    "email": "hakim.redjem@epitech.eu",
+    "website": null
+  },
+  "services": [
+    { "name": "api", "port": 3000, "replicas": 1 },
+    { "name": "web", "port": 80, "tls": true }
+  ]
+}`;
+
+  const SAMPLE_YAML = `apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mydexpogo-api
+  namespace: mydexpogo
+spec:
+  replicas: 1
+  template:
+    spec:
+      containers:
+        - name: api
+          image: ghcr.io/vulkreon/pokedex-go-api:latest
+          ports:
+            - containerPort: 3000
+`;
+
+  function pascal(name) {
+    const clean = String(name).replace(/[^a-zA-Z0-9]+/g, " ").trim().split(/\s+/).map((w) => w[0].toUpperCase() + w.slice(1)).join("");
+    return /^[A-Za-z_]/.test(clean) ? clean : "T" + clean;
+  }
+  const safeKey = (k) => (/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(k) ? k : JSON.stringify(k));
+
+  function mergeObjects(arr) {
+    const keys = new Map(); // k -> { values: [], count: 0 }
+    for (const o of arr) {
+      for (const [k, v] of Object.entries(o)) {
+        if (!keys.has(k)) keys.set(k, { values: [], count: 0 });
+        const rec = keys.get(k);
+        rec.values.push(v);
+        rec.count++;
+      }
+    }
+    return { keys, total: arr.length };
+  }
+
+  function jsonToTs(value, rootName) {
+    const defs = [];
+    const usedNames = new Set();
+    const allocName = (hint) => {
+      let base = pascal(hint || "Item");
+      let n = base, i = 2;
+      while (usedNames.has(n)) n = `${base}${i++}`;
+      usedNames.add(n);
+      return n;
+    };
+
+    function inferList(vals, hint) {
+      const nonNull = vals.filter((v) => v !== null && v !== undefined);
+      const hasNull = vals.some((v) => v === null);
+      if (!nonNull.length) return hasNull ? "null" : "unknown";
+
+      const allObj = nonNull.every((v) => typeof v === "object" && !Array.isArray(v));
+      let base;
+      if (allObj) {
+        const name = allocName(hint);
+        const { keys, total } = mergeObjects(nonNull);
+        const lines = [...keys.entries()].map(([k, rec]) => {
+          const opt = rec.count < total ? "?" : "";
+          const t = inferList(rec.values, k);
+          return `  ${safeKey(k)}${opt}: ${t};`;
+        });
+        defs.push(`export interface ${name} {\n${lines.join("\n")}\n}`);
+        base = name;
+      } else {
+        const types = new Set(nonNull.map((v) => inferSingle(v, hint)));
+        base = [...types].join(" | ");
+      }
+      return hasNull ? `${base} | null` : base;
+    }
+
+    function inferSingle(v, hint) {
+      if (v === null) return "null";
+      if (Array.isArray(v)) {
+        if (!v.length) return "unknown[]";
+        const inner = inferList(v, hint.replace(/s$/i, "") || "Item");
+        return inner.includes(" | ") ? `(${inner})[]` : `${inner}[]`;
+      }
+      if (typeof v === "object") return inferList([v], hint);
+      return typeof v;
+    }
+
+    const top = inferSingle(value, rootName);
+    if (!defs.length || top !== rootName) {
+      defs.push(`export type ${pascal(rootName)} = ${top};`);
+    }
+    return defs.reverse().join("\n\n");
+  }
+
+  function jsonToZod(value, rootName) {
+    function inferList(vals, indent) {
+      const nonNull = vals.filter((v) => v !== null && v !== undefined);
+      const hasNull = vals.some((v) => v === null);
+      if (!nonNull.length) return hasNull ? "z.null()" : "z.unknown()";
+
+      let expr;
+      if (nonNull.every((v) => typeof v === "object" && !Array.isArray(v))) {
+        const { keys, total } = mergeObjects(nonNull);
+        const pad = "  ".repeat(indent + 1);
+        const close = "  ".repeat(indent);
+        const lines = [...keys.entries()].map(([k, rec]) => {
+          let t = inferList(rec.values, indent + 1);
+          if (rec.count < total) t += ".optional()";
+          return `${pad}${safeKey(k)}: ${t},`;
+        });
+        expr = `z.object({\n${lines.join("\n")}\n${close}})`;
+      } else {
+        const uniq = [...new Set(nonNull.map((v) => inferSingle(v, indent)))];
+        expr = uniq.length === 1 ? uniq[0] : `z.union([${uniq.join(", ")}])`;
+      }
+      return hasNull ? `${expr}.nullable()` : expr;
+    }
+
+    function inferSingle(v, indent) {
+      if (v === null) return "z.null()";
+      if (Array.isArray(v)) return v.length ? `z.array(${inferList(v, indent)})` : "z.array(z.unknown())";
+      if (typeof v === "object") return inferList([v], indent);
+      if (typeof v === "string") {
+        if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v)) return "z.string().uuid()";
+        if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) return "z.string().email()";
+        if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/.test(v)) return "z.string().datetime()";
+        return "z.string()";
+      }
+      if (typeof v === "number") return Number.isInteger(v) ? "z.number().int()" : "z.number()";
+      if (typeof v === "boolean") return "z.boolean()";
+      return "z.unknown()";
+    }
+
+    const name = pascal(rootName);
+    const schemaName = name[0].toLowerCase() + name.slice(1) + "Schema";
+    return `import { z } from "zod";\n\nexport const ${schemaName} = ${inferSingle(value, 0)};\n\nexport type ${name} = z.infer<typeof ${schemaName}>;`;
+  }
+
+  async function convert() {
+    const raw = $("#cv-in").value.trim();
+    $("#cv-err").hidden = true;
+    const isYamlIn = mode === "json";
+    $("#cv-in-lbl").textContent = isYamlIn ? "Entrée (YAML)" : "Entrée (JSON)";
+    $("#cv-out-lbl").textContent = { ts: "Sortie (TypeScript)", zod: "Sortie (Zod)", yaml: "Sortie (YAML)", json: "Sortie (JSON)" }[mode];
+    $("#cv-root").hidden = mode === "yaml" || mode === "json";
+    if (!raw) { $("#cv-out").value = ""; return; }
+
+    try {
+      if (mode === "yaml" || mode === "json") await loadScript(YAML_URL);
+      const data = isYamlIn ? window.jsyaml.load(raw) : JSON.parse(raw);
+      const rootName = $("#cv-root").value.trim() || "Root";
+      if (mode === "ts") $("#cv-out").value = jsonToTs(data, rootName);
+      else if (mode === "zod") $("#cv-out").value = jsonToZod(data, rootName);
+      else if (mode === "yaml") $("#cv-out").value = window.jsyaml.dump(data, { indent: 2, lineWidth: 120 });
+      else $("#cv-out").value = JSON.stringify(data, null, 2);
+    } catch (e) {
+      $("#cv-err").textContent = e.message;
+      $("#cv-err").hidden = false;
+    }
+  }
+
+  document.querySelectorAll(".tabs .tab").forEach((b) => {
+    b.addEventListener("click", () => {
+      document.querySelectorAll(".tabs .tab").forEach((x) => x.classList.toggle("is-active", x === b));
+      mode = b.dataset.mode;
+      convert();
+    });
+  });
+
+  $("#cv-in").addEventListener("input", convert);
+  $("#cv-root").addEventListener("input", convert);
+  $("#cv-clear").addEventListener("click", () => { $("#cv-in").value = ""; convert(); });
+  $("#cv-sample").addEventListener("click", () => {
+    $("#cv-in").value = mode === "json" ? SAMPLE_YAML : SAMPLE_JSON;
+    convert();
+  });
+  $("#cv-cp").addEventListener("click", () => copyText($("#cv-out").value));
+  $("#cv-dl").addEventListener("click", () => {
+    const ext = { ts: "ts", zod: "ts", yaml: "yaml", json: "json" }[mode];
+    downloadBlob(new Blob([$("#cv-out").value], { type: "text/plain;charset=utf-8" }), `output.${ext}`);
+  });
+
+  $("#cv-in").value = SAMPLE_JSON;
+  convert();
+</script>
+</body>
+</html>

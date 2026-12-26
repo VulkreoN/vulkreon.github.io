@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Recto-verso &amp; Collage — Daily Tools</title>
+  <meta name="description" content="Assembler 2 à 6 images (recto + verso de pièce d'identité, avant/après) en une seule image PNG/JPEG ou PDF A4, 100 % localement." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wdth,wght@12..96,75..100,600..800&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <script>(function(){try{var th=localStorage.getItem("theme");if(th==="dark"||th==="light")document.documentElement.dataset.theme=th;}catch(e){}})();</script>
+  <link rel="stylesheet" href="../shared.css" />
+  <style>
+    .item-row {
+      display: flex; align-items: center; gap: 10px; padding: 7px 10px;
+      background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--r-sm);
+    }
+    .item-row img { width: 42px; height: 42px; object-fit: cover; border-radius: 6px; background: #fff; }
+    .item-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13.5px; }
+    .stage {
+      background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--r-sm);
+      padding: 16px; display: grid; place-items: center; min-height: 360px; overflow: auto;
+    }
+    .stage canvas { max-width: 100%; height: auto; border-radius: 6px; box-shadow: 0 10px 26px -14px var(--shadow); }
+  </style>
+</head>
+<body>
+<main class="tool-main">
+  <section class="tool-head">
+    <h1>Recto-verso &amp; Collage rapide</h1>
+    <p>Assemble un recto + verso de pièce d'identité ou un comparatif avant/après sur une seule image propre ou un PDF A4 — zéro upload.</p>
+  </section>
+
+  <div class="grid-split">
+    <div class="panel">
+      <div class="dropzone" id="col-drop" tabindex="0" role="button" style="padding:18px">
+        <input type="file" id="col-input" accept="image/*" multiple />
+        <strong>Ajouter des images (2 à 6)</strong>
+        <span>PNG, JPEG, WebP…</span>
+      </div>
+
+      <div id="col-list" class="stack"></div>
+
+      <div class="field">
+        <label for="col-layout">Disposition</label>
+        <select id="col-layout" class="input">
+          <option value="vertical" selected>Empilé vertical (recto / verso)</option>
+          <option value="horizontal">Côte à côte (avant / après)</option>
+          <option value="grid2">Grille 2 colonnes</option>
+        </select>
+      </div>
+
+      <div class="grid-2">
+        <div class="field">
+          <label for="col-gap">Espacement <span id="col-gap-v">24 px</span></label>
+          <input type="range" id="col-gap" min="0" max="80" value="24" />
+        </div>
+        <div class="field">
+          <label for="col-pad">Marge <span id="col-pad-v">24 px</span></label>
+          <input type="range" id="col-pad" min="0" max="80" value="24" />
+        </div>
+      </div>
+
+      <div class="row-between">
+        <label class="field" style="flex:1">
+          <span style="font-size:13px; font-weight:600; color:var(--ink-2)">Arrière-plan</span>
+          <select id="col-bg" class="input">
+            <option value="#ffffff" selected>Blanc</option>
+            <option value="#121419">Noir</option>
+            <option value="transparent">Transparent (PNG)</option>
+          </select>
+        </label>
+      </div>
+
+      <div class="row">
+        <button type="button" class="btn btn-primary" id="col-png" disabled>PNG</button>
+        <button type="button" class="btn" id="col-jpg" disabled>JPEG</button>
+        <button type="button" class="btn" id="col-pdf" disabled>PDF A4</button>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-title">
+        <span>Aperçu</span>
+        <span class="muted" id="col-dim" style="font-size:13px"></span>
+      </div>
+      <div class="stage">
+        <span class="muted" id="col-empty">Ajoute au moins 2 images (ou 1 seule) pour voir l'assemblage ici.</span>
+        <canvas id="col-canvas" hidden></canvas>
+      </div>
+    </div>
+  </div>
+</main>
+
+<script type="module">
+  import { initToolPage, bindDropzone, loadScript, downloadBlob, toast, $, esc } from "../shared.js";
+  initToolPage({ title: "Recto-verso & Collage" });
+
+  const PDFLIB_URL = "https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js";
+  let items = []; // { id, name, bmp, url }
+  let uid = 1;
+
+  function renderList() {
+    $("#col-list").innerHTML = items.map((it, idx) => `
+      <div class="item-row" data-id="${it.id}">
+        <img src="${it.url}" alt="" />
+        <span class="item-name">${esc(it.name)}</span>
+        <button type="button" class="btn btn-sm" data-act="up" ${idx === 0 ? "disabled" : ""}>↑</button>
+        <button type="button" class="btn btn-sm" data-act="dn" ${idx === items.length - 1 ? "disabled" : ""}>↓</button>
+        <button type="button" class="btn btn-sm btn-danger" data-act="rm">✕</button>
+      </div>`).join("");
+  }
+
+  function renderCanvas() {
+    $("#col-gap-v").textContent = `${$("#col-gap").value} px`;
+    $("#col-pad-v").textContent = `${$("#col-pad").value} px`;
+    const ready = items.length > 0;
+    ["col-png", "col-jpg", "col-pdf"].forEach((id) => ($(`#${id}`).disabled = !ready));
+    $("#col-empty").hidden = ready;
+    $("#col-canvas").hidden = !ready;
+    if (!ready) { $("#col-dim").textContent = ""; return; }
+
+    const layout = $("#col-layout").value;
+    const gap = Number($("#col-gap").value);
+    const pad = Number($("#col-pad").value);
+    const bg = $("#col-bg").value;
+    const c = $("#col-canvas");
+    const ctx = c.getContext("2d");
+
+    // Normalize sizes to keep crisp alignment without bloating memory (cap max target side at 1600px)
+    const placements = [];
+    let W = 0, H = 0;
+
+    if (layout === "vertical") {
+      const targetW = Math.min(1600, Math.max(...items.map((x) => x.bmp.width)));
+      let y = pad;
+      for (const it of items) {
+        const h = Math.round((it.bmp.height / it.bmp.width) * targetW);
+        placements.push({ bmp: it.bmp, x: pad, y, w: targetW, h });
+        y += h + gap;
+      }
+      W = targetW + pad * 2;
+      H = y - gap + pad;
+    } else if (layout === "horizontal") {
+      const targetH = Math.min(1400, Math.max(...items.map((x) => x.bmp.height)));
+      let x = pad;
+      for (const it of items) {
+        const w = Math.round((it.bmp.width / it.bmp.height) * targetH);
+        placements.push({ bmp: it.bmp, x, y: pad, w, h: targetH });
+        x += w + gap;
+      }
+      W = x - gap + pad;
+      H = targetH + pad * 2;
+    } else {
+      const cols = 2;
+      const cellW = Math.min(1000, Math.max(...items.map((x) => x.bmp.width)));
+      const rows = Math.ceil(items.length / cols);
+      let y = pad;
+      for (let r = 0; r < rows; r++) {
+        const slice = items.slice(r * cols, r * cols + cols);
+        const rowH = Math.max(...slice.map((it) => Math.round((it.bmp.height / it.bmp.width) * cellW)));
+        slice.forEach((it, ci) => {
+          const h = Math.round((it.bmp.height / it.bmp.width) * cellW);
+          placements.push({ bmp: it.bmp, x: pad + ci * (cellW + gap), y: y + Math.round((rowH - h) / 2), w: cellW, h });
+        });
+        y += rowH + gap;
+      }
+      W = pad * 2 + cols * cellW + gap;
+      H = y - gap + pad;
+    }
+
+    c.width = W; c.height = H;
+    ctx.clearRect(0, 0, W, H);
+    if (bg !== "transparent") {
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, W, H);
+    }
+    placements.forEach((p) => ctx.drawImage(p.bmp, p.x, p.y, p.w, p.h));
+    $("#col-dim").textContent = `${W} × ${H} px`;
+  }
+
+  bindDropzone($("#col-drop"), $("#col-input"), async (files) => {
+    for (const file of files) {
+      if (!file.type.startsWith("image/")) continue;
+      const bmp = await createImageBitmap(file);
+      items.push({ id: uid++, name: file.name, bmp, url: URL.createObjectURL(file) });
+    }
+    renderList();
+    renderCanvas();
+  });
+
+  $("#col-list").addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-act]");
+    const row = e.target.closest(".item-row");
+    if (!btn || !row) return;
+    const idx = items.findIndex((x) => x.id === Number(row.dataset.id));
+    if (idx < 0) return;
+    const act = btn.dataset.act;
+    if (act === "rm") { URL.revokeObjectURL(items[idx].url); items[idx].bmp.close?.(); items.splice(idx, 1); }
+    else if (act === "up" && idx > 0) [items[idx - 1], items[idx]] = [items[idx], items[idx - 1]];
+    else if (act === "dn" && idx < items.length - 1) [items[idx + 1], items[idx]] = [items[idx], items[idx + 1]];
+    renderList();
+    renderCanvas();
+  });
+
+  ["col-layout", "col-gap", "col-pad", "col-bg"].forEach((id) => $(`#${id}`).addEventListener("input", renderCanvas));
+
+  $("#col-png").addEventListener("click", () => {
+    $("#col-canvas").toBlob((b) => { downloadBlob(b, "assemblage.png"); toast("PNG téléchargé !"); }, "image/png");
+  });
+  $("#col-jpg").addEventListener("click", () => {
+    const src = $("#col-canvas");
+    const c = document.createElement("canvas");
+    c.width = src.width; c.height = src.height;
+    const ctx = c.getContext("2d");
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, c.width, c.height);
+    ctx.drawImage(src, 0, 0);
+    c.toBlob((b) => { downloadBlob(b, "assemblage.jpg"); toast("JPEG téléchargé !"); }, "image/jpeg", 0.92);
+  });
+  $("#col-pdf").addEventListener("click", async () => {
+    await loadScript(PDFLIB_URL);
+    const { PDFDocument } = window.PDFLib;
+    const src = $("#col-canvas");
+    const landscape = src.width > src.height;
+    const pw = landscape ? 841.89 : 595.28;
+    const ph = landscape ? 595.28 : 841.89;
+    const margin = 28;
+    const c = document.createElement("canvas");
+    c.width = src.width; c.height = src.height;
+    const ctx = c.getContext("2d");
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, c.width, c.height);
+    ctx.drawImage(src, 0, 0);
+    const blob = await new Promise((res) => c.toBlob(res, "image/jpeg", 0.92));
+    const doc = await PDFDocument.create();
+    const img = await doc.embedJpg(await blob.arrayBuffer());
+    const scale = Math.min((pw - margin * 2) / img.width, (ph - margin * 2) / img.height);
+    const w = img.width * scale, h = img.height * scale;
+    const page = doc.addPage([pw, ph]);
+    page.drawImage(img, { x: (pw - w) / 2, y: (ph - h) / 2, width: w, height: h });
+    downloadBlob(new Blob([await doc.save()], { type: "application/pdf" }), "assemblage-a4.pdf");
+    toast("PDF A4 téléchargé !");
+  });
+</script>
+</body>
+</html>

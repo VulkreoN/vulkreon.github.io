@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CSV / Excel ↔ JSON / Markdown / SQL — Daily Tools</title>
+  <meta name="description" content="Importer un CSV, TSV, Excel ou JSON, filtrer/trier le tableau et exporter en JSON, tableau Markdown, SQL INSERT ou CSV 100 % localement." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wdth,wght@12..96,75..100,600..800&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <script>(function(){try{var th=localStorage.getItem("theme");if(th==="dark"||th==="light")document.documentElement.dataset.theme=th;}catch(e){}})();</script>
+  <link rel="stylesheet" href="../shared.css" />
+  <style>
+    .tbl-wrap { overflow: auto; max-height: 360px; border: 1px solid var(--line); border-radius: var(--r-sm); }
+    table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+    th, td { padding: 8px 11px; text-align: left; border-bottom: 1px solid var(--line); white-space: nowrap; max-width: 280px; overflow: hidden; text-overflow: ellipsis; }
+    th {
+      position: sticky; top: 0; background: var(--surface-2); font-weight: 700;
+      cursor: pointer; user-select: none;
+    }
+    th:hover { color: var(--accent-ink); }
+    tbody tr:hover { background: var(--surface-2); }
+  </style>
+</head>
+<body>
+<main class="tool-main">
+  <section class="tool-head">
+    <h1>CSV / Excel ↔ JSON / Markdown / SQL</h1>
+    <p>Dépose un fichier <code>.csv</code>, <code>.tsv</code>, <code>.xlsx</code> ou colle directement des données. Filtre, trie en un clic et exporte dans le format voulu.</p>
+  </section>
+
+  <div class="grid-2">
+    <div class="panel">
+      <div class="dropzone" id="tb-drop" tabindex="0" role="button" style="padding:20px">
+        <input type="file" id="tb-input" accept=".csv,.tsv,.xlsx,.xls,.json,.txt" />
+        <strong>Dépose un fichier CSV, Excel (.xlsx) ou JSON</strong>
+        <span id="tb-file-label">Ou colle directement dans la zone à droite</span>
+      </div>
+      <div class="row" id="tb-sheet-row" hidden>
+        <label for="tb-sheet" class="muted" style="font-weight:600">Feuille Excel :</label>
+        <select id="tb-sheet" class="input" style="width:auto"></select>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="row-between">
+        <label for="tb-paste" style="font-size:13px; font-weight:600; color:var(--ink-2)">Coller du CSV / TSV / JSON</label>
+        <button type="button" class="btn btn-sm" id="tb-sample">Exemple</button>
+      </div>
+      <textarea id="tb-paste" class="input mono" style="min-height:110px" placeholder="nom,role,ville&#10;Hakim,Full-Stack,Toulouse"></textarea>
+    </div>
+  </div>
+
+  <div class="panel" id="tb-view" hidden>
+    <div class="row-between">
+      <div class="row">
+        <input type="search" id="tb-filter" class="input" style="width:240px" placeholder="Filtrer les lignes…" />
+        <span class="tag" id="tb-count">0 ligne</span>
+      </div>
+      <span class="muted" style="font-size:12.5px">Clique sur une colonne pour trier</span>
+    </div>
+    <div class="tbl-wrap"><table id="tb-table"></table></div>
+  </div>
+
+  <div class="panel" id="tb-export-panel" hidden>
+    <div class="row-between">
+      <div class="row">
+        <select id="tb-out-fmt" class="input" style="width:auto">
+          <option value="json">JSON</option>
+          <option value="md">Tableau Markdown</option>
+          <option value="sql">SQL INSERT INTO</option>
+          <option value="csv">CSV</option>
+        </select>
+        <input type="text" id="tb-sql-name" class="input" style="width:160px" value="ma_table" placeholder="Nom table SQL" hidden />
+      </div>
+      <div class="row">
+        <button type="button" class="btn btn-sm" id="tb-copy">Copier</button>
+        <button type="button" class="btn btn-sm btn-primary" id="tb-dl">Télécharger</button>
+      </div>
+    </div>
+    <textarea id="tb-out" class="input mono" style="min-height:200px" readonly></textarea>
+  </div>
+</main>
+
+<script type="module">
+  import { initToolPage, bindDropzone, loadScript, copyText, downloadBlob, toast, $, esc } from "../shared.js";
+  initToolPage({ title: "CSV / Excel" });
+
+  const XLSX_URL = "https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js";
+  let headers = [];
+  let rows = [];
+  let sortCol = -1;
+  let sortAsc = true;
+  let workbook = null;
+
+  // RFC-4180 aware CSV/TSV parser (handles quotes, escaped quotes, newlines inside quotes, ; or , or \t)
+  function parseDelimited(text) {
+    const clean = text.replace(/^\uFEFF/, "").trim();
+    if (!clean) return [];
+    const firstLine = clean.split(/\r?\n/)[0];
+    const counts = { ",": (firstLine.match(/,/g) || []).length, ";": (firstLine.match(/;/g) || []).length, "\t": (firstLine.match(/\t/g) || []).length };
+    const delim = Object.entries(counts).sort((a, b) => b[1] - a[1])[0][0];
+
+    const out = [];
+    let row = [], cell = "", inQ = false;
+    for (let i = 0; i < clean.length; i++) {
+      const ch = clean[i];
+      if (inQ) {
+        if (ch === '"' && clean[i + 1] === '"') { cell += '"'; i++; }
+        else if (ch === '"') inQ = false;
+        else cell += ch;
+      } else {
+        if (ch === '"') inQ = true;
+        else if (ch === delim) { row.push(cell); cell = ""; }
+        else if (ch === "\r" && clean[i + 1] === "\n") { row.push(cell); out.push(row); row = []; cell = ""; i++; }
+        else if (ch === "\n") { row.push(cell); out.push(row); row = []; cell = ""; }
+        else cell += ch;
+      }
+    }
+    row.push(cell);
+    out.push(row);
+    return out.filter((r) => r.some((c) => c !== ""));
+  }
+
+  function loadMatrix(matrix) {
+    if (!matrix || !matrix.length) { headers = []; rows = []; render(); return; }
+    headers = matrix[0].map((h, i) => String(h ?? "").trim() || `col_${i + 1}`);
+    rows = matrix.slice(1).map((r) => headers.map((_, i) => r[i] ?? ""));
+    sortCol = -1;
+    render();
+  }
+
+  function loadRawText(text) {
+    const t = text.trim();
+    if (!t) { loadMatrix([]); return; }
+    if (t.startsWith("[") || t.startsWith("{")) {
+      try {
+        const parsed = JSON.parse(t);
+        const arr = Array.isArray(parsed) ? parsed : [parsed];
+        if (arr.length && typeof arr[0] === "object" && arr[0] !== null) {
+          const keys = [...new Set(arr.flatMap((o) => Object.keys(o || {})))];
+          loadMatrix([keys, ...arr.map((o) => keys.map((k) => (o?.[k] == null ? "" : typeof o[k] === "object" ? JSON.stringify(o[k]) : String(o[k]))))]);
+          return;
+        }
+      } catch {}
+    }
+    loadMatrix(parseDelimited(t));
+  }
+
+  function getFilteredSorted() {
+    const q = $("#tb-filter").value.trim().toLowerCase();
+    let list = q ? rows.filter((r) => r.some((c) => String(c).toLowerCase().includes(q))) : [...rows];
+    if (sortCol >= 0) {
+      list.sort((a, b) => {
+        const va = String(a[sortCol] ?? ""), vb = String(b[sortCol] ?? "");
+        const na = Number(va), nb = Number(vb);
+        const cmp = !Number.isNaN(na) && !Number.isNaN(nb) && va !== "" && vb !== "" ? na - nb : va.localeCompare(vb, "fr");
+        return sortAsc ? cmp : -cmp;
+      });
+    }
+    return list;
+  }
+
+  function render() {
+    const hasData = headers.length > 0;
+    $("#tb-view").hidden = !hasData;
+    $("#tb-export-panel").hidden = !hasData;
+    if (!hasData) return;
+
+    const data = getFilteredSorted();
+    $("#tb-count").textContent = `${data.length} / ${rows.length} ligne${rows.length > 1 ? "s" : ""} · ${headers.length} col.`;
+
+    const preview = data.slice(0, 200);
+    $("#tb-table").innerHTML = `
+      <thead><tr>${headers.map((h, i) => `<th data-col="${i}">${esc(h)}${sortCol === i ? (sortAsc ? " ▲" : " ▼") : ""}</th>`).join("")}</tr></thead>
+      <tbody>${preview.map((r) => `<tr>${r.map((c) => `<td title="${esc(c)}">${esc(c)}</td>`).join("")}</tr>`).join("")}</tbody>`;
+    renderExport(data);
+  }
+
+  function renderExport(data) {
+    const fmt = $("#tb-out-fmt").value;
+    $("#tb-sql-name").hidden = fmt !== "sql";
+    let out = "";
+
+    if (fmt === "json") {
+      const objs = data.map((r) => Object.fromEntries(headers.map((h, i) => [h, r[i] ?? ""])));
+      out = JSON.stringify(objs, null, 2);
+    } else if (fmt === "md") {
+      const cell = (v) => String(v ?? "").replace(/\|/g, "\\|").replace(/\r?\n/g, " ");
+      out = [
+        `| ${headers.map(cell).join(" | ")} |`,
+        `| ${headers.map(() => "---").join(" | ")} |`,
+        ...data.map((r) => `| ${r.map(cell).join(" | ")} |`),
+      ].join("\n");
+    } else if (fmt === "sql") {
+      const tbl = ($("#tb-sql-name").value.trim() || "ma_table").replace(/[^a-zA-Z0-9_]/g, "_");
+      const cols = headers.map((h) => `"${h.replace(/"/g, '""')}"`).join(", ");
+      const val = (v) => {
+        const s = String(v ?? "");
+        if (s === "") return "NULL";
+        if (/^-?\d+(\.\d+)?$/.test(s)) return s;
+        return `'${s.replace(/'/g, "''")}'`;
+      };
+      out = data.map((r) => `INSERT INTO "${tbl}" (${cols}) VALUES (${r.map(val).join(", ")});`).join("\n");
+    } else if (fmt === "csv") {
+      const escCsv = (v) => {
+        const s = String(v ?? "");
+        return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+      };
+      out = [headers.map(escCsv).join(","), ...data.map((r) => r.map(escCsv).join(","))].join("\n");
+    }
+    $("#tb-out").value = out;
+  }
+
+  $("#tb-table").addEventListener("click", (e) => {
+    const th = e.target.closest("th[data-col]");
+    if (!th) return;
+    const c = Number(th.dataset.col);
+    if (sortCol === c) sortAsc = !sortAsc;
+    else { sortCol = c; sortAsc = true; }
+    render();
+  });
+
+  $("#tb-filter").addEventListener("input", render);
+  $("#tb-out-fmt").addEventListener("change", () => renderExport(getFilteredSorted()));
+  $("#tb-sql-name").addEventListener("input", () => renderExport(getFilteredSorted()));
+  $("#tb-paste").addEventListener("input", (e) => {
+    $("#tb-sheet-row").hidden = true;
+    loadRawText(e.target.value);
+  });
+
+  $("#tb-sample").addEventListener("click", () => {
+    $("#tb-paste").value = "projet,stack,statut,annee\nMyDexPoGo,TypeScript / Rust / WASM,En prod,2026\nEVA Scrim Manager,Node / React / MongoDB,En prod,2026\nJob Tracker,Angular / .NET / Postgres,Perso,2025";
+    loadRawText($("#tb-paste").value);
+  });
+
+  function loadWorkbookSheet(name) {
+    const sheet = workbook.Sheets[name];
+    const matrix = window.XLSX.utils.sheet_to_json(sheet, { header: 1, defval: "" });
+    loadMatrix(matrix);
+  }
+  $("#tb-sheet").addEventListener("change", (e) => loadWorkbookSheet(e.target.value));
+
+  bindDropzone($("#tb-drop"), $("#tb-input"), async ([file]) => {
+    if (!file) return;
+    $("#tb-file-label").textContent = file.name;
+    if (/\.xlsx?$/i.test(file.name)) {
+      await loadScript(XLSX_URL);
+      workbook = window.XLSX.read(await file.arrayBuffer());
+      const names = workbook.SheetNames;
+      $("#tb-sheet").innerHTML = names.map((n) => `<option value="${esc(n)}">${esc(n)}</option>`).join("");
+      $("#tb-sheet-row").hidden = names.length < 2;
+      loadWorkbookSheet(names[0]);
+      toast(`${file.name} importé (${names.length} feuille${names.length > 1 ? "s" : ""})`);
+    } else {
+      $("#tb-sheet-row").hidden = true;
+      const text = await file.text();
+      $("#tb-paste").value = text.slice(0, 50000);
+      loadRawText(text);
+      toast(`${file.name} importé`);
+    }
+  });
+
+  $("#tb-copy").addEventListener("click", () => copyText($("#tb-out").value));
+  $("#tb-dl").addEventListener("click", () => {
+    const fmt = $("#tb-out-fmt").value;
+    const ext = fmt === "md" ? "md" : fmt;
+    downloadBlob(new Blob([$("#tb-out").value], { type: "text/plain;charset=utf-8" }), `export.${ext}`);
+  });
+</script>
+</body>
+</html>

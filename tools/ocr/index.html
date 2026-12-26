@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>OCR capture d'écran — Daily Tools</title>
+  <meta name="description" content="Extraire le texte d'une capture d'écran ou d'une image (Cmd+V ou glisser-déposer) en français et anglais 100 % localement via Tesseract.js." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wdth,wght@12..96,75..100,600..800&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <script>(function(){try{var th=localStorage.getItem("theme");if(th==="dark"||th==="light")document.documentElement.dataset.theme=th;}catch(e){}})();</script>
+  <link rel="stylesheet" href="../shared.css" />
+  <style>
+    .ocr-img-box {
+      background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--r-sm);
+      min-height: 220px; display: grid; place-items: center; padding: 12px; overflow: auto;
+    }
+    .ocr-img-box img { max-width: 100%; max-height: 360px; border-radius: 6px; }
+  </style>
+</head>
+<body>
+<main class="tool-main">
+  <section class="tool-head">
+    <h1>OCR capture d'écran</h1>
+    <p>Fais <code>Cmd+V</code> / <code>Ctrl+V</code> n'importe où sur la page ou dépose une image pour en extraire le texte localement via Tesseract.js (aucune image envoyée).</p>
+  </section>
+
+  <div class="panel">
+    <div class="dropzone" id="ocr-drop" tabindex="0" role="button">
+      <input type="file" id="ocr-input" accept="image/*" />
+      <strong>Colle une capture (Cmd+V / Ctrl+V) ou dépose une image</strong>
+      <span>PNG, JPEG, WebP, scan…</span>
+    </div>
+
+    <div class="row-between">
+      <div class="row">
+        <label for="ocr-lang" class="muted" style="font-weight:600">Langue :</label>
+        <select id="ocr-lang" class="input" style="width:auto">
+          <option value="fra" selected>Français</option>
+          <option value="eng">Anglais</option>
+          <option value="fra+eng">Français + Anglais</option>
+        </select>
+        <button type="button" class="btn btn-primary" id="ocr-run" disabled>Extraire le texte</button>
+      </div>
+      <span class="tag" id="ocr-status">En attente d'image</span>
+    </div>
+
+    <div class="progress" id="ocr-prog-wrap" hidden><i id="ocr-prog"></i></div>
+  </div>
+
+  <div class="grid-2">
+    <div class="panel">
+      <h2 class="panel-title">Image source</h2>
+      <div class="ocr-img-box">
+        <span class="muted" id="ocr-empty">Aucune image chargée.</span>
+        <img id="ocr-preview" alt="Aperçu OCR" hidden />
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="row-between">
+        <h2 class="panel-title">Texte extrait <span class="tag is-ok" id="ocr-conf" hidden></span></h2>
+        <div class="row">
+          <button type="button" class="btn btn-sm" id="ocr-copy" disabled>Copier</button>
+          <button type="button" class="btn btn-sm" id="ocr-dl" disabled>.txt</button>
+        </div>
+      </div>
+      <textarea id="ocr-out" class="input mono" style="min-height: 260px" placeholder="Le texte reconnu apparaîtra ici…"></textarea>
+    </div>
+  </div>
+</main>
+
+<script type="module">
+  import { initToolPage, bindDropzone, loadScript, copyText, downloadBlob, toast, $ } from "../shared.js";
+  initToolPage({ title: "OCR" });
+
+  const TESS_URL = "https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js";
+  let currentFile = null;
+  let previewUrl = null;
+  let busy = false;
+
+  function setImage(file) {
+    if (!file || !file.type.startsWith("image/")) { toast("Image non reconnue"); return; }
+    currentFile = file;
+    if (previewUrl) URL.revokeObjectURL(previewUrl);
+    previewUrl = URL.createObjectURL(file);
+    $("#ocr-preview").src = previewUrl;
+    $("#ocr-preview").hidden = false;
+    $("#ocr-empty").hidden = true;
+    $("#ocr-run").disabled = false;
+    $("#ocr-status").textContent = "Prêt à analyser";
+    runOcr();
+  }
+
+  async function runOcr() {
+    if (!currentFile || busy) return;
+    busy = true;
+    $("#ocr-run").disabled = true;
+    $("#ocr-prog-wrap").hidden = false;
+    $("#ocr-prog").style.width = "5%";
+    $("#ocr-conf").hidden = true;
+    $("#ocr-status").textContent = "Chargement du modèle OCR…";
+
+    try {
+      await loadScript(TESS_URL);
+      const lang = $("#ocr-lang").value;
+      const worker = await window.Tesseract.createWorker(lang, 1, {
+        logger: (m) => {
+          if (m.status) $("#ocr-status").textContent = m.status;
+          if (typeof m.progress === "number") {
+            $("#ocr-prog").style.width = `${Math.max(5, Math.round(m.progress * 100))}%`;
+          }
+        },
+      });
+      const { data } = await worker.recognize(currentFile);
+      await worker.terminate();
+
+      const text = (data.text || "").trim();
+      $("#ocr-out").value = text;
+      $("#ocr-copy").disabled = !text;
+      $("#ocr-dl").disabled = !text;
+      if (Number.isFinite(data.confidence)) {
+        $("#ocr-conf").textContent = `Confiance ${Math.round(data.confidence)} %`;
+        $("#ocr-conf").hidden = false;
+      }
+      $("#ocr-status").textContent = "Terminé";
+      $("#ocr-prog").style.width = "100%";
+      toast(text ? "Texte extrait !" : "Aucun texte détecté");
+    } catch (err) {
+      console.error(err);
+      $("#ocr-status").textContent = "Erreur OCR";
+      toast("Erreur pendant l'analyse OCR");
+    } finally {
+      busy = false;
+      $("#ocr-run").disabled = !currentFile;
+    }
+  }
+
+  bindDropzone($("#ocr-drop"), $("#ocr-input"), ([file]) => setImage(file));
+  $("#ocr-run").addEventListener("click", runOcr);
+
+  window.addEventListener("paste", (e) => {
+    const items = [...(e.clipboardData?.items || [])];
+    const imgItem = items.find((it) => it.type.startsWith("image/"));
+    if (imgItem) {
+      e.preventDefault();
+      setImage(imgItem.getAsFile());
+    }
+  });
+
+  $("#ocr-copy").addEventListener("click", () => copyText($("#ocr-out").value));
+  $("#ocr-dl").addEventListener("click", () => {
+    downloadBlob(new Blob([$("#ocr-out").value], { type: "text/plain;charset=utf-8" }), "ocr-texte.txt");
+  });
+</script>
+</body>
+</html>

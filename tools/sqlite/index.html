@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Explorateur SQLite (WASM) — Daily Tools</title>
+  <meta name="description" content="Ouvrir une base SQLite (.db / .sqlite) ou un CSV et lancer des requêtes SQL en direct dans le navigateur via sql.js WebAssembly." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wdth,wght@12..96,75..100,600..800&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <script>(function(){try{var th=localStorage.getItem("theme");if(th==="dark"||th==="light")document.documentElement.dataset.theme=th;}catch(e){}})();</script>
+  <link rel="stylesheet" href="../shared.css" />
+  <style>
+    .tbl-item {
+      width: 100%; text-align: left; padding: 8px 10px; border-radius: var(--r-sm);
+      background: var(--surface-2); border: 1px solid var(--line);
+      display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 13.5px;
+    }
+    .tbl-item:hover { border-color: var(--accent); }
+    .res-wrap { overflow: auto; max-height: 420px; border: 1px solid var(--line); border-radius: var(--r-sm); }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { padding: 7px 10px; text-align: left; border-bottom: 1px solid var(--line); white-space: nowrap; max-width: 300px; overflow: hidden; text-overflow: ellipsis; }
+    th { position: sticky; top: 0; background: var(--surface-2); font-weight: 700; }
+    tbody tr:hover { background: var(--surface-2); }
+    .schema-box { font-size: 12px; color: var(--ink-2); background: var(--surface-2); padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line); white-space: pre-wrap; margin: 0; }
+  </style>
+</head>
+<body>
+<main class="tool-main">
+  <section class="tool-head">
+    <h1>Explorateur SQLite (WASM)</h1>
+    <p>Ouvre un fichier <code>.sqlite</code> / <code>.db</code> ou importe un <code>.csv</code> en table SQLite et lance tes requêtes <code>SELECT</code> / <code>JOIN</code> / <code>GROUP BY</code> en direct sans installer de client BDD.</p>
+  </section>
+
+  <div class="panel">
+    <div class="dropzone" id="sq-drop" tabindex="0" role="button" style="padding:20px">
+      <input type="file" id="sq-input" accept=".sqlite,.sqlite3,.db,.csv" />
+      <strong>Dépose une base SQLite (.db / .sqlite) ou un CSV</strong>
+      <span id="sq-label">Ou charge la base d'exemple ci-dessous pour tester tout de suite</span>
+    </div>
+    <div class="row-between">
+      <div class="row">
+        <button type="button" class="btn btn-sm" id="sq-demo">Base d'exemple</button>
+        <label class="btn btn-sm" id="sq-add-csv-wrap" hidden>
+          + Importer un CSV en table
+          <input type="file" id="sq-add-csv" accept=".csv" hidden />
+        </label>
+      </div>
+      <button type="button" class="btn btn-sm" id="sq-export-db" disabled>Exporter .sqlite</button>
+    </div>
+  </div>
+
+  <div class="grid-split" id="sq-work" hidden>
+    <aside class="panel">
+      <h2 class="panel-title">Tables</h2>
+      <div class="stack" id="sq-tables"></div>
+      <pre class="schema-box mono" id="sq-schema" hidden></pre>
+    </aside>
+
+    <section class="stack" style="gap:16px">
+      <div class="panel">
+        <div class="row-between">
+          <strong>Requête SQL <span class="muted" style="font-size:12px">(Cmd+Enter / Ctrl+Enter)</span></strong>
+          <button type="button" class="btn btn-sm btn-primary" id="sq-run">▶ Exécuter</button>
+        </div>
+        <textarea id="sq-sql" class="input mono" style="min-height:110px" spellcheck="false"></textarea>
+        <div class="alert is-err" id="sq-err" hidden></div>
+      </div>
+
+      <div class="panel" id="sq-res-panel" hidden>
+        <div class="row-between">
+          <span class="tag is-ok" id="sq-res-meta"></span>
+          <div class="row">
+            <button type="button" class="btn btn-sm" id="sq-dl-csv">CSV</button>
+            <button type="button" class="btn btn-sm" id="sq-dl-json">JSON</button>
+          </div>
+        </div>
+        <div class="res-wrap"><table id="sq-res-tbl"></table></div>
+      </div>
+    </section>
+  </div>
+</main>
+
+<script type="module">
+  import { initToolPage, bindDropzone, loadScript, downloadBlob, fmtBytes, toast, $, esc } from "../shared.js";
+  initToolPage({ title: "SQLite WASM" });
+
+  const SQL_VER = "1.12.0";
+  let SQL = null;
+  let db = null;
+  let lastResult = null; // { columns, values }
+
+  async function ensureSql() {
+    if (SQL) return SQL;
+    await loadScript(`https://cdn.jsdelivr.net/npm/sql.js@${SQL_VER}/dist/sql-wasm.js`);
+    SQL = await window.initSqlJs({ locateFile: (f) => `https://cdn.jsdelivr.net/npm/sql.js@${SQL_VER}/dist/${f}` });
+    return SQL;
+  }
+
+  function parseCsv(text) {
+    const clean = text.replace(/^\uFEFF/, "").trim();
+    if (!clean) return [];
+    const first = clean.split(/\r?\n/)[0];
+    const delim = (first.match(/;/g) || []).length > (first.match(/,/g) || []).length ? ";" : ",";
+    const out = [];
+    let row = [], cell = "", inQ = false;
+    for (let i = 0; i < clean.length; i++) {
+      const ch = clean[i];
+      if (inQ) {
+        if (ch === '"' && clean[i + 1] === '"') { cell += '"'; i++; }
+        else if (ch === '"') inQ = false;
+        else cell += ch;
+      } else {
+        if (ch === '"') inQ = true;
+        else if (ch === delim) { row.push(cell); cell = ""; }
+        else if (ch === "\r" && clean[i + 1] === "\n") { row.push(cell); out.push(row); row = []; cell = ""; i++; }
+        else if (ch === "\n") { row.push(cell); out.push(row); row = []; cell = ""; }
+        else cell += ch;
+      }
+    }
+    row.push(cell); out.push(row);
+    return out.filter((r) => r.some((c) => c !== ""));
+  }
+
+  function importCsvIntoDb(filename, text) {
+    const matrix = parseCsv(text);
+    if (matrix.length < 1) throw new Error("CSV vide");
+    const tName = filename.replace(/\.[^.]+$/, "").replace(/[^a-zA-Z0-9_]/g, "_") || "csv_data";
+    const cols = matrix[0].map((c, i) => (c.trim() || `col_${i + 1}`).replace(/"/g, '""'));
+    db.run(`DROP TABLE IF EXISTS "${tName}";`);
+    db.run(`CREATE TABLE "${tName}" (${cols.map((c) => `"${c}"`).join(", ")});`);
+    const placeholders = cols.map(() => "?").join(", ");
+    const stmt = db.prepare(`INSERT INTO "${tName}" VALUES (${placeholders});`);
+    db.run("BEGIN TRANSACTION;");
+    try {
+      for (const r of matrix.slice(1)) {
+        const vals = cols.map((_, i) => {
+          const v = r[i] ?? "";
+          if (v === "") return null;
+          return /^-?\d+(\.\d+)?$/.test(v) ? Number(v) : v;
+        });
+        stmt.run(vals);
+      }
+      db.run("COMMIT;");
+    } catch (e) {
+      db.run("ROLLBACK;");
+      throw e;
+    } finally {
+      stmt.free();
+    }
+    return tName;
+  }
+
+  function refreshTables() {
+    $("#sq-work").hidden = false;
+    $("#sq-add-csv-wrap").hidden = false;
+    $("#sq-export-db").disabled = false;
+    const res = db.exec("SELECT name FROM sqlite_master WHERE type IN ('table','view') AND name NOT LIKE 'sqlite_%' ORDER BY name;");
+    const names = res[0]?.values.map((r) => r[0]) || [];
+    $("#sq-tables").innerHTML = names.length
+      ? names.map((n) => {
+          let cnt = "";
+          try { cnt = db.exec(`SELECT COUNT(*) FROM "${n.replace(/"/g, '""')}"`)[0]?.values[0][0] ?? ""; } catch {}
+          return `<button type="button" class="tbl-item" data-tbl="${esc(n)}"><span class="mono">${esc(n)}</span><span class="muted">${cnt}</span></button>`;
+        }).join("")
+      : `<span class="muted">Aucune table.</span>`;
+  }
+
+  function runQuery() {
+    if (!db) return;
+    const sql = $("#sq-sql").value.trim();
+    if (!sql) return;
+    $("#sq-err").hidden = true;
+    const t0 = performance.now();
+    try {
+      const results = db.exec(sql);
+      const ms = (performance.now() - t0).toFixed(1);
+      refreshTables();
+      if (!results.length) {
+        lastResult = null;
+        $("#sq-res-panel").hidden = false;
+        $("#sq-res-meta").textContent = `Exécuté en ${ms} ms (0 ligne retournée)`;
+        $("#sq-res-tbl").innerHTML = "";
+        return;
+      }
+      const r = results[results.length - 1];
+      lastResult = r;
+      $("#sq-res-panel").hidden = false;
+      $("#sq-res-meta").textContent = `${r.values.length} ligne${r.values.length > 1 ? "s" : ""} · ${ms} ms`;
+      const preview = r.values.slice(0, 500);
+      $("#sq-res-tbl").innerHTML = `
+        <thead><tr>${r.columns.map((c) => `<th>${esc(c)}</th>`).join("")}</tr></thead>
+        <tbody>${preview.map((row) => `<tr>${row.map((v) => `<td title="${esc(v)}">${v === null ? '<span class="muted">NULL</span>' : esc(v)}</td>`).join("")}</tr>`).join("")}</tbody>`;
+    } catch (e) {
+      $("#sq-err").textContent = e.message;
+      $("#sq-err").hidden = false;
+    }
+  }
+
+  $("#sq-tables").addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-tbl]");
+    if (!btn) return;
+    const name = btn.dataset.tbl.replace(/"/g, '""');
+    const info = db.exec(`PRAGMA table_info("${name}");`)[0];
+    if (info) {
+      $("#sq-schema").hidden = false;
+      $("#sq-schema").textContent = info.values.map((r) => `${r[1]} (${r[2] || "ANY"}${r[5] ? ", PK" : ""})`).join("\n");
+    }
+    $("#sq-sql").value = `SELECT * FROM "${name}" LIMIT 100;`;
+    runQuery();
+  });
+
+  bindDropzone($("#sq-drop"), $("#sq-input"), async ([file]) => {
+    if (!file) return;
+    try {
+      const Sql = await ensureSql();
+      db?.close();
+      if (/\.csv$/i.test(file.name)) {
+        db = new Sql.Database();
+        const t = importCsvIntoDb(file.name, await file.text());
+        $("#sq-label").textContent = `${file.name} importé en table "${t}"`;
+        $("#sq-sql").value = `SELECT * FROM "${t}" LIMIT 100;`;
+      } else {
+        db = new Sql.Database(new Uint8Array(await file.arrayBuffer()));
+        $("#sq-label").textContent = `${file.name} (${fmtBytes(file.size)})`;
+        const first = db.exec("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' LIMIT 1;")[0]?.values[0]?.[0];
+        $("#sq-sql").value = first ? `SELECT * FROM "${first.replace(/"/g, '""')}" LIMIT 100;` : "SELECT name FROM sqlite_master WHERE type='table';";
+      }
+      refreshTables();
+      runQuery();
+      toast("Base prête !");
+    } catch (e) {
+      toast(`Erreur : ${e.message}`);
+    }
+  });
+
+  $("#sq-add-csv").addEventListener("change", async (e) => {
+    const f = e.target.files[0];
+    if (!f || !db) return;
+    try {
+      const t = importCsvIntoDb(f.name, await f.text());
+      refreshTables();
+      $("#sq-sql").value = `SELECT * FROM "${t}" LIMIT 100;`;
+      runQuery();
+      toast(`Table "${t}" ajoutée`);
+    } catch (err) { toast(err.message); }
+    e.target.value = "";
+  });
+
+  $("#sq-demo").addEventListener("click", async () => {
+    const Sql = await ensureSql();
+    db?.close();
+    db = new Sql.Database();
+    db.run(`
+      CREATE TABLE projets (id INTEGER PRIMARY KEY, nom TEXT, stack TEXT, annee INTEGER, en_prod INTEGER);
+      INSERT INTO projets VALUES
+        (1, 'MyDexPoGo', 'TypeScript / Rust / WASM', 2026, 1),
+        (2, 'EVA Scrim Manager', 'Node / React / MongoDB', 2026, 1),
+        (3, 'Job Tracker', 'Angular / .NET / Postgres', 2025, 0),
+        (4, 'AREA', 'TypeScript / Express / Docker', 2023, 0);
+    `);
+    $("#sq-label").textContent = "Base d'exemple en mémoire";
+    refreshTables();
+    $("#sq-sql").value = "SELECT nom, stack, annee FROM projets WHERE en_prod = 1 ORDER BY annee DESC;";
+    runQuery();
+  });
+
+  $("#sq-run").addEventListener("click", runQuery);
+  $("#sq-sql").addEventListener("keydown", (e) => {
+    if ((e.metaKey || e.ctrlKey) && e.key === "Enter") { e.preventDefault(); runQuery(); }
+  });
+
+  $("#sq-dl-csv").addEventListener("click", () => {
+    if (!lastResult) return;
+    const cell = (v) => { const s = v == null ? "" : String(v); return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+    const csv = [lastResult.columns.map(cell).join(","), ...lastResult.values.map((r) => r.map(cell).join(","))].join("\n");
+    downloadBlob(new Blob([csv], { type: "text/csv;charset=utf-8" }), "resultat.csv");
+  });
+  $("#sq-dl-json").addEventListener("click", () => {
+    if (!lastResult) return;
+    const objs = lastResult.values.map((r) => Object.fromEntries(lastResult.columns.map((c, i) => [c, r[i]])));
+    downloadBlob(new Blob([JSON.stringify(objs, null, 2)], { type: "application/json" }), "resultat.json");
+  });
+  $("#sq-export-db").addEventListener("click", () => {
+    if (!db) return;
+    downloadBlob(new Blob([db.export()], { type: "application/x-sqlite3" }), "database.sqlite");
+  });
+</script>
+</body>
+</html>

@@ -1,0 +1,560 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Devpad tout-en-un — Daily Tools</title>
+  <meta name="description" content="Boîte à outils dev 100 % locale sans aucune dépendance : JWT, Base64/URL/SHA-256, JSON, Diff ligne par ligne, Regex live et Cron en français." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wdth,wght@12..96,75..100,600..800&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <script>(function(){try{var th=localStorage.getItem("theme");if(th==="dark"||th==="light")document.documentElement.dataset.theme=th;}catch(e){}})();</script>
+  <link rel="stylesheet" href="../shared.css" />
+  <style>
+    .code-out {
+      font-family: var(--font-mono); font-size: 13px; white-space: pre-wrap; word-break: break-word;
+      background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--r-sm);
+      padding: 12px 14px; margin: 0; max-height: 360px; overflow: auto;
+    }
+    .diff-view {
+      font-family: var(--font-mono); font-size: 13px; border: 1px solid var(--line);
+      border-radius: var(--r-sm); overflow: auto; max-height: 400px; background: var(--surface-2);
+    }
+    .diff-line { display: grid; grid-template-columns: 28px minmax(0, 1fr); padding: 2px 10px; white-space: pre-wrap; word-break: break-word; }
+    .diff-add { background: var(--ok-soft); color: var(--ok-ink); }
+    .diff-del { background: var(--err-soft); color: var(--err-ink); }
+    .rx-hl mark { background: var(--accent-soft); color: var(--accent-ink); border-radius: 3px; padding: 0 2px; font-weight: 600; }
+    .hash-row { display: grid; grid-template-columns: 76px minmax(0, 1fr) auto; gap: 10px; align-items: center; }
+    .cron-fields { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; text-align: center; }
+    .cron-box { background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--r-sm); padding: 8px; }
+    .cron-box b { display: block; font-family: var(--font-mono); font-size: 16px; }
+    .cron-box span { font-size: 12px; color: var(--ink-3); }
+    @media (max-width: 600px) { .cron-fields { grid-template-columns: repeat(2, 1fr); } }
+  </style>
+</head>
+<body>
+<main class="tool-main">
+  <section class="tool-head">
+    <h1>Devpad tout-en-un</h1>
+    <p>Zéro dépendance externe, 100 % local : colle tes tokens JWT, payloads JSON ou extraits sans jamais rien envoyer sur un site tiers.</p>
+  </section>
+
+  <div class="tabs" role="tablist">
+    <button type="button" class="tab is-active" data-tab="jwt">JWT</button>
+    <button type="button" class="tab" data-tab="enc">Base64 / URL / Hash</button>
+    <button type="button" class="tab" data-tab="json">JSON</button>
+    <button type="button" class="tab" data-tab="diff">Diff</button>
+    <button type="button" class="tab" data-tab="regex">Regex</button>
+    <button type="button" class="tab" data-tab="cron">Cron</button>
+    <button type="button" class="tab" data-tab="time">Timestamp</button>
+  </div>
+
+  <!-- ========== JWT ========== -->
+  <section class="tab-pane is-active" data-pane="jwt">
+    <div class="panel">
+      <div class="field">
+        <label for="jwt-in">Token JWT</label>
+        <textarea id="jwt-in" class="input mono" style="min-height:92px" placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."></textarea>
+      </div>
+      <div class="row" id="jwt-badges"></div>
+      <div class="alert is-err" id="jwt-err" hidden></div>
+      <div class="grid-2" id="jwt-out" hidden>
+        <div class="stack">
+          <div class="row-between"><strong>Header</strong><button type="button" class="btn btn-sm" id="jwt-cp-h">Copier</button></div>
+          <pre class="code-out" id="jwt-head"></pre>
+        </div>
+        <div class="stack">
+          <div class="row-between"><strong>Payload</strong><button type="button" class="btn btn-sm" id="jwt-cp-p">Copier</button></div>
+          <pre class="code-out" id="jwt-pay"></pre>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ========== ENCODE / HASH ========== -->
+  <section class="tab-pane" data-pane="enc">
+    <div class="panel">
+      <div class="field">
+        <label for="enc-in">Texte d'entrée</label>
+        <textarea id="enc-in" class="input mono" style="min-height:100px" placeholder="Saisis ou colle du texte…"></textarea>
+      </div>
+      <div class="row">
+        <button type="button" class="btn btn-sm btn-primary" data-enc="b64e">Base64 encoder</button>
+        <button type="button" class="btn btn-sm" data-enc="b64d">Base64 décoder</button>
+        <button type="button" class="btn btn-sm btn-primary" data-enc="urle">URL encoder</button>
+        <button type="button" class="btn btn-sm" data-enc="urld">URL décoder</button>
+      </div>
+      <div class="field">
+        <label for="enc-out">Résultat <button type="button" class="btn btn-sm" id="enc-cp">Copier</button></label>
+        <textarea id="enc-out" class="input mono" style="min-height:90px" readonly></textarea>
+      </div>
+      <div class="stack">
+        <strong>Empreintes cryptographiques (Web Crypto)</strong>
+        <div class="hash-row"><span class="tag">SHA-256</span><input id="h-256" class="input mono" readonly /><button type="button" class="btn btn-sm" data-cph="h-256">Copier</button></div>
+        <div class="hash-row"><span class="tag">SHA-512</span><input id="h-512" class="input mono" readonly /><button type="button" class="btn btn-sm" data-cph="h-512">Copier</button></div>
+        <div class="hash-row"><span class="tag">SHA-1</span><input id="h-1" class="input mono" readonly /><button type="button" class="btn btn-sm" data-cph="h-1">Copier</button></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ========== JSON ========== -->
+  <section class="tab-pane" data-pane="json">
+    <div class="panel">
+      <div class="row-between">
+        <div class="row">
+          <button type="button" class="btn btn-sm btn-primary" id="js-fmt">Formater (2 esp.)</button>
+          <button type="button" class="btn btn-sm" id="js-sort">Trier les clés</button>
+          <button type="button" class="btn btn-sm" id="js-min">Minifier</button>
+        </div>
+        <button type="button" class="btn btn-sm" id="js-cp">Copier</button>
+      </div>
+      <div class="alert is-err" id="js-err" hidden></div>
+      <textarea id="js-in" class="input mono" style="min-height:300px" placeholder='{"hello": "world", "items": [1, 2, 3]}'></textarea>
+    </div>
+  </section>
+
+  <!-- ========== DIFF ========== -->
+  <section class="tab-pane" data-pane="diff">
+    <div class="panel">
+      <div class="grid-2">
+        <div class="field">
+          <label for="df-a">Texte A (avant)</label>
+          <textarea id="df-a" class="input mono" style="min-height:180px" placeholder="Ancienne version…"></textarea>
+        </div>
+        <div class="field">
+          <label for="df-b">Texte B (après)</label>
+          <textarea id="df-b" class="input mono" style="min-height:180px" placeholder="Nouvelle version…"></textarea>
+        </div>
+      </div>
+      <div class="row">
+        <span class="tag is-ok" id="df-adds">+0</span>
+        <span class="tag is-err" id="df-dels">-0</span>
+      </div>
+      <div class="diff-view" id="df-out"></div>
+    </div>
+  </section>
+
+  <!-- ========== REGEX ========== -->
+  <section class="tab-pane" data-pane="regex">
+    <div class="panel">
+      <div class="grid-2">
+        <div class="field">
+          <label for="rx-pat">Expression régulière</label>
+          <input id="rx-pat" class="input mono" value="([a-z0-9._-]+)@([a-z0-9.-]+\.[a-z]{2,})" />
+        </div>
+        <div class="field">
+          <label for="rx-flags">Flags</label>
+          <input id="rx-flags" class="input mono" value="gi" style="max-width:160px" />
+        </div>
+      </div>
+      <div class="alert is-err" id="rx-err" hidden></div>
+      <div class="field">
+        <label for="rx-txt">Texte de test</label>
+        <textarea id="rx-txt" class="input mono" style="min-height:130px">Contact : hakim.redjem@epitech.eu ou support@example.org</textarea>
+      </div>
+      <div class="row"><span class="tag is-ok" id="rx-count">0 match</span></div>
+      <pre class="code-out rx-hl" id="rx-hl"></pre>
+      <pre class="code-out" id="rx-groups" hidden></pre>
+    </div>
+  </section>
+
+  <!-- ========== CRON ========== -->
+  <section class="tab-pane" data-pane="cron">
+    <div class="panel">
+      <div class="field">
+        <label for="cr-in">Expression Cron (5 champs : min heure jour mois jour_semaine)</label>
+        <input id="cr-in" class="input mono" value="30 3 * * *" />
+      </div>
+      <div class="row" style="gap:6px">
+        <button type="button" class="btn btn-sm" data-cron="*/5 * * * *">Toutes les 5 min</button>
+        <button type="button" class="btn btn-sm" data-cron="0 * * * *">Chaque heure</button>
+        <button type="button" class="btn btn-sm" data-cron="30 3 * * *">Chaque nuit 3h30</button>
+        <button type="button" class="btn btn-sm" data-cron="0 9 * * 1-5">Lun–Ven à 9h</button>
+        <button type="button" class="btn btn-sm" data-cron="0 0 1 * *">1er du mois</button>
+      </div>
+      <div class="alert is-ok" id="cr-human"></div>
+      <div class="alert is-err" id="cr-err" hidden></div>
+      <div class="cron-fields" id="cr-parts"></div>
+      <div class="stack">
+        <strong>5 prochaines exécutions (heure locale)</strong>
+        <pre class="code-out" id="cr-next"></pre>
+      </div>
+    </div>
+  </section>
+
+  <!-- ========== TIMESTAMP ========== -->
+  <section class="tab-pane" data-pane="time">
+    <div class="panel">
+      <div class="grid-2">
+        <div class="field">
+          <label for="ts-in">Timestamp Unix (s / ms) ou date ISO 8601</label>
+          <div class="row">
+            <input id="ts-in" class="input mono" style="flex:1" placeholder="ex. 1766709450 ou 2026-12-26T01:57:00Z" />
+            <button type="button" class="btn btn-sm btn-primary" id="ts-now">Maintenant</button>
+          </div>
+        </div>
+        <div class="field">
+          <label for="ts-pick">Ou choisir une date locale</label>
+          <input id="ts-pick" type="datetime-local" class="input mono" step="1" />
+        </div>
+      </div>
+      <div class="alert is-err" id="ts-err" hidden></div>
+      <div class="stack" id="ts-out">
+        <div class="hash-row"><span class="tag">Relatif</span><input id="ts-rel" class="input" readonly /><button type="button" class="btn btn-sm" data-cph="ts-rel">Copier</button></div>
+        <div class="hash-row"><span class="tag">Locale</span><input id="ts-loc" class="input mono" readonly /><button type="button" class="btn btn-sm" data-cph="ts-loc">Copier</button></div>
+        <div class="hash-row"><span class="tag">UTC</span><input id="ts-utc" class="input mono" readonly /><button type="button" class="btn btn-sm" data-cph="ts-utc">Copier</button></div>
+        <div class="hash-row"><span class="tag">ISO 8601</span><input id="ts-iso" class="input mono" readonly /><button type="button" class="btn btn-sm" data-cph="ts-iso">Copier</button></div>
+        <div class="hash-row"><span class="tag">Unix (s)</span><input id="ts-sec" class="input mono" readonly /><button type="button" class="btn btn-sm" data-cph="ts-sec">Copier</button></div>
+        <div class="hash-row"><span class="tag">Unix (ms)</span><input id="ts-ms" class="input mono" readonly /><button type="button" class="btn btn-sm" data-cph="ts-ms">Copier</button></div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<script type="module">
+  import { initToolPage, bindTabs, copyText, toast, $, esc } from "../shared.js";
+  initToolPage({ title: "Devpad" });
+  bindTabs();
+
+  /* ================= 1. JWT ================= */
+  function b64UrlDecode(str) {
+    const pad = "=".repeat((4 - (str.length % 4)) % 4);
+    const bin = atob(str.replace(/-/g, "+").replace(/_/g, "/") + pad);
+    return new TextDecoder().decode(Uint8Array.from(bin, (c) => c.charCodeAt(0)));
+  }
+
+  function decodeJwt() {
+    const raw = $("#jwt-in").value.trim();
+    $("#jwt-err").hidden = true;
+    $("#jwt-out").hidden = true;
+    $("#jwt-badges").innerHTML = "";
+    if (!raw) return;
+    const parts = raw.split(".");
+    if (parts.length < 2) {
+      $("#jwt-err").textContent = "Format JWT invalide (attendu : header.payload.signature).";
+      $("#jwt-err").hidden = false;
+      return;
+    }
+    try {
+      const head = JSON.parse(b64UrlDecode(parts[0]));
+      const pay = JSON.parse(b64UrlDecode(parts[1]));
+      $("#jwt-head").textContent = JSON.stringify(head, null, 2);
+      $("#jwt-pay").textContent = JSON.stringify(pay, null, 2);
+      $("#jwt-out").hidden = false;
+
+      const badges = [];
+      if (head.alg) badges.push(`<span class="tag">alg: ${esc(head.alg)}</span>`);
+      if (typeof pay.iat === "number") badges.push(`<span class="tag">émis : ${esc(new Date(pay.iat * 1000).toLocaleString("fr-FR"))}</span>`);
+      if (typeof pay.exp === "number") {
+        const expDate = new Date(pay.exp * 1000);
+        const expired = Date.now() > expDate.getTime();
+        badges.push(`<span class="tag ${expired ? "is-err" : "is-ok"}">${expired ? "Expiré" : "Valide"} · exp : ${esc(expDate.toLocaleString("fr-FR"))}</span>`);
+      }
+      $("#jwt-badges").innerHTML = badges.join("");
+    } catch (e) {
+      $("#jwt-err").textContent = `Impossible de décoder le JWT : ${e.message}`;
+      $("#jwt-err").hidden = false;
+    }
+  }
+  $("#jwt-in").addEventListener("input", decodeJwt);
+  $("#jwt-cp-h").addEventListener("click", () => copyText($("#jwt-head").textContent));
+  $("#jwt-cp-p").addEventListener("click", () => copyText($("#jwt-pay").textContent));
+
+  /* ================= 2. ENCODE / HASH ================= */
+  function b64EncodeUtf8(str) {
+    const bytes = new TextEncoder().encode(str);
+    let bin = "";
+    bytes.forEach((b) => (bin += String.fromCharCode(b)));
+    return btoa(bin);
+  }
+  function b64DecodeUtf8(str) {
+    const bin = atob(str.trim());
+    return new TextDecoder().decode(Uint8Array.from(bin, (c) => c.charCodeAt(0)));
+  }
+
+  async function updateHashes() {
+    const text = $("#enc-in").value;
+    if (!text) { $("#h-256").value = $("#h-512").value = $("#h-1").value = ""; return; }
+    const data = new TextEncoder().encode(text);
+    const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
+    const [h256, h512, h1] = await Promise.all([
+      crypto.subtle.digest("SHA-256", data),
+      crypto.subtle.digest("SHA-512", data),
+      crypto.subtle.digest("SHA-1", data),
+    ]);
+    $("#h-256").value = hex(h256);
+    $("#h-512").value = hex(h512);
+    $("#h-1").value = hex(h1);
+  }
+  $("#enc-in").addEventListener("input", updateHashes);
+
+  document.querySelectorAll("[data-enc]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const v = $("#enc-in").value;
+      try {
+        const mode = btn.dataset.enc;
+        if (mode === "b64e") $("#enc-out").value = b64EncodeUtf8(v);
+        else if (mode === "b64d") $("#enc-out").value = b64DecodeUtf8(v);
+        else if (mode === "urle") $("#enc-out").value = encodeURIComponent(v);
+        else if (mode === "urld") $("#enc-out").value = decodeURIComponent(v);
+      } catch (e) {
+        toast(`Erreur : ${e.message}`);
+      }
+    });
+  });
+  $("#enc-cp").addEventListener("click", () => copyText($("#enc-out").value));
+  document.querySelectorAll("[data-cph]").forEach((b) => b.addEventListener("click", () => copyText($(`#${b.dataset.cph}`).value)));
+
+  /* ================= 3. JSON ================= */
+  function sortDeep(v) {
+    if (Array.isArray(v)) return v.map(sortDeep);
+    if (v && typeof v === "object") {
+      return Object.fromEntries(Object.keys(v).sort().map((k) => [k, sortDeep(v[k])]));
+    }
+    return v;
+  }
+  function runJson(fn) {
+    $("#js-err").hidden = true;
+    try {
+      const obj = JSON.parse($("#js-in").value);
+      $("#js-in").value = fn(obj);
+    } catch (e) {
+      $("#js-err").textContent = `JSON invalide : ${e.message}`;
+      $("#js-err").hidden = false;
+    }
+  }
+  $("#js-fmt").addEventListener("click", () => runJson((o) => JSON.stringify(o, null, 2)));
+  $("#js-sort").addEventListener("click", () => runJson((o) => JSON.stringify(sortDeep(o), null, 2)));
+  $("#js-min").addEventListener("click", () => runJson((o) => JSON.stringify(o)));
+  $("#js-cp").addEventListener("click", () => copyText($("#js-in").value));
+
+  /* ================= 4. DIFF (LCS) ================= */
+  function computeDiff() {
+    const a = $("#df-a").value.split("\n");
+    const b = $("#df-b").value.split("\n");
+    if (a.length * b.length > 2_000_000) {
+      $("#df-out").innerHTML = `<div class="diff-line"><span>!</span><span>Textes trop longs pour le diff LCS (&gt; 1400 lignes chacun).</span></div>`;
+      return;
+    }
+    const m = a.length, n = b.length;
+    const dp = Array.from({ length: m + 1 }, () => new Uint32Array(n + 1));
+    for (let i = m - 1; i >= 0; i--) {
+      for (let j = n - 1; j >= 0; j--) {
+        dp[i][j] = a[i] === b[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+      }
+    }
+    const ops = [];
+    let i = 0, j = 0, adds = 0, dels = 0;
+    while (i < m && j < n) {
+      if (a[i] === b[j]) { ops.push([" ", a[i]]); i++; j++; }
+      else if (dp[i + 1][j] >= dp[i][j + 1]) { ops.push(["-", a[i]]); dels++; i++; }
+      else { ops.push(["+", b[j]]); adds++; j++; }
+    }
+    while (i < m) { ops.push(["-", a[i++]]); dels++; }
+    while (j < n) { ops.push(["+", b[j++]]); adds++; }
+
+    $("#df-adds").textContent = `+${adds}`;
+    $("#df-dels").textContent = `-${dels}`;
+    $("#df-out").innerHTML = ops.map(([op, line]) => {
+      const cls = op === "+" ? "diff-add" : op === "-" ? "diff-del" : "";
+      return `<div class="diff-line ${cls}"><span>${op}</span><span>${esc(line)}</span></div>`;
+    }).join("");
+  }
+  $("#df-a").addEventListener("input", computeDiff);
+  $("#df-b").addEventListener("input", computeDiff);
+
+  /* ================= 5. REGEX ================= */
+  function runRegex() {
+    const pat = $("#rx-pat").value;
+    const flags = $("#rx-flags").value;
+    const txt = $("#rx-txt").value;
+    $("#rx-err").hidden = true;
+    $("#rx-groups").hidden = true;
+    if (!pat) {
+      $("#rx-count").textContent = "0 match";
+      $("#rx-hl").textContent = txt;
+      return;
+    }
+    try {
+      const safeFlags = flags.includes("g") ? flags : flags + "g";
+      const re = new RegExp(pat, safeFlags);
+      let html = "", last = 0, count = 0;
+      const groupsOut = [];
+      for (const m of txt.matchAll(re)) {
+        const idx = m.index ?? 0;
+        const val = m[0];
+        html += esc(txt.slice(last, idx)) + `<mark>${esc(val || "∅")}</mark>`;
+        last = idx + val.length;
+        count++;
+        if (m.length > 1) groupsOut.push(`#${count} "${val}" → [${m.slice(1).map((g, k) => `$${k + 1}=${JSON.stringify(g)}`).join(", ")}]`);
+        if (!flags.includes("g") || count >= 500) break;
+      }
+      html += esc(txt.slice(last));
+      $("#rx-count").textContent = `${count} match${count > 1 ? "s" : ""}`;
+      $("#rx-hl").innerHTML = html;
+      if (groupsOut.length) {
+        $("#rx-groups").textContent = groupsOut.join("\n");
+        $("#rx-groups").hidden = false;
+      }
+    } catch (e) {
+      $("#rx-err").textContent = e.message;
+      $("#rx-err").hidden = false;
+    }
+  }
+  ["rx-pat", "rx-flags", "rx-txt"].forEach((id) => $(`#${id}`).addEventListener("input", runRegex));
+  runRegex();
+
+  /* ================= 6. CRON ================= */
+  const DAYS = ["dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi"];
+  const MONTHS = ["", "janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
+
+  function parseCronField(expr, min, max, wrap7 = false) {
+    const set = new Set();
+    for (const part of expr.split(",")) {
+      const [range, stepStr] = part.split("/");
+      const step = stepStr ? Number(stepStr) : 1;
+      if (!Number.isInteger(step) || step <= 0) throw new Error(`Pas invalide : ${part}`);
+      let start, end;
+      if (range === "*") { start = min; end = max; }
+      else if (range.includes("-")) {
+        [start, end] = range.split("-").map(Number);
+      } else {
+        start = end = Number(range);
+      }
+      if (!Number.isInteger(start) || !Number.isInteger(end) || start < min || end > (wrap7 ? 7 : max) || start > end) {
+        throw new Error(`Valeur hors bornes : ${part}`);
+      }
+      for (let v = start; v <= end; v += step) set.add(wrap7 && v === 7 ? 0 : v);
+    }
+    return set;
+  }
+
+  function describeCron([min, hr, dom, mon, dow]) {
+    const bits = [];
+    if (min === "*" && hr === "*") bits.push("Chaque minute");
+    else if (min.startsWith("*/") && hr === "*") bits.push(`Toutes les ${min.slice(2)} minutes`);
+    else if (hr === "*") bits.push(`À la minute ${min} de chaque heure`);
+    else if (hr.startsWith("*/")) bits.push(`Toutes les ${hr.slice(2)} heures (à :${min.padStart(2, "0")})`);
+    else bits.push(`À ${hr.padStart(2, "0")}h${min.padStart(2, "0")}`);
+
+    if (dom !== "*") bits.push(`le ${dom} du mois`);
+    if (mon !== "*") bits.push(`en ${mon.split(",").map((m) => MONTHS[Number(m)] || m).join(", ")}`);
+    if (dow !== "*") {
+      const fmtDow = (s) => s.replace(/\d/g, (d) => DAYS[Number(d) % 7]);
+      bits.push(`(${fmtDow(dow)})`);
+    }
+    return bits.join(" ");
+  }
+
+  function runCron() {
+    const raw = $("#cr-in").value.trim().replace(/\s+/g, " ");
+    $("#cr-err").hidden = true;
+    $("#cr-human").hidden = false;
+    const fields = raw.split(" ");
+    if (fields.length !== 5) {
+      $("#cr-err").textContent = "Attendu exactement 5 champs séparés par des espaces.";
+      $("#cr-err").hidden = false;
+      $("#cr-human").hidden = true;
+      $("#cr-next").textContent = "";
+      return;
+    }
+    try {
+      const mins = parseCronField(fields[0], 0, 59);
+      const hrs = parseCronField(fields[1], 0, 23);
+      const doms = parseCronField(fields[2], 1, 31);
+      const mons = parseCronField(fields[3], 1, 12);
+      const dows = parseCronField(fields[4], 0, 6, true);
+      const labels = ["Minute", "Heure", "Jour (mois)", "Mois", "Jour (sem.)"];
+      $("#cr-parts").innerHTML = fields.map((f, i) => `<div class="cron-box"><b>${esc(f)}</b><span>${labels[i]}</span></div>`).join("");
+      $("#cr-human").textContent = describeCron(fields);
+
+      // Compute next 5 matching minutes (bounded to 1 year scan)
+      const next = [];
+      const d = new Date();
+      d.setSeconds(0, 0);
+      d.setMinutes(d.getMinutes() + 1);
+      const limit = d.getTime() + 366 * 86400 * 1000;
+      const domStar = fields[2] === "*", dowStar = fields[4] === "*";
+      while (next.length < 5 && d.getTime() < limit) {
+        if (!mons.has(d.getMonth() + 1)) { d.setMonth(d.getMonth() + 1, 1); d.setHours(0, 0); continue; }
+        const domOk = doms.has(d.getDate());
+        const dowOk = dows.has(d.getDay());
+        const dayOk = (domStar && dowStar) || (domStar ? dowOk : dowStar ? domOk : domOk || dowOk);
+        if (!dayOk) { d.setDate(d.getDate() + 1); d.setHours(0, 0); continue; }
+        if (!hrs.has(d.getHours())) { d.setHours(d.getHours() + 1, 0); continue; }
+        if (mins.has(d.getMinutes())) {
+          next.push(d.toLocaleString("fr-FR", { weekday: "short", day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }));
+        }
+        d.setMinutes(d.getMinutes() + 1);
+      }
+      $("#cr-next").textContent = next.length ? next.join("\n") : "Aucune occurrence dans les 12 prochains mois.";
+    } catch (e) {
+      $("#cr-err").textContent = e.message;
+      $("#cr-err").hidden = false;
+      $("#cr-human").hidden = true;
+      $("#cr-next").textContent = "";
+    }
+  }
+  $("#cr-in").addEventListener("input", runCron);
+  document.querySelectorAll("[data-cron]").forEach((b) => b.addEventListener("click", () => { $("#cr-in").value = b.dataset.cron; runCron(); }));
+  runCron();
+
+  /* ================= 7. TIMESTAMP ================= */
+  const rtf = new Intl.RelativeTimeFormat("fr", { numeric: "auto" });
+  function fmtRelative(msDiff) {
+    const abs = Math.abs(msDiff) / 1000;
+    if (abs < 60) return rtf.format(Math.round(msDiff / 1000), "second");
+    if (abs < 3600) return rtf.format(Math.round(msDiff / 60000), "minute");
+    if (abs < 86400) return rtf.format(Math.round(msDiff / 3600000), "hour");
+    if (abs < 2592000) return rtf.format(Math.round(msDiff / 86400000), "day");
+    if (abs < 31536000) return rtf.format(Math.round(msDiff / 2592000000), "month");
+    return rtf.format(Math.round(msDiff / 31536000000), "year");
+  }
+
+  function showDate(d, fromPicker = false) {
+    $("#ts-err").hidden = true;
+    if (!d || Number.isNaN(d.getTime())) {
+      $("#ts-err").textContent = "Date ou timestamp invalide.";
+      $("#ts-err").hidden = false;
+      return;
+    }
+    $("#ts-rel").value = fmtRelative(d.getTime() - Date.now());
+    $("#ts-loc").value = d.toLocaleString("fr-FR", { dateStyle: "full", timeStyle: "medium" });
+    $("#ts-utc").value = d.toUTCString();
+    $("#ts-iso").value = d.toISOString();
+    $("#ts-sec").value = String(Math.floor(d.getTime() / 1000));
+    $("#ts-ms").value = String(d.getTime());
+    if (!fromPicker) {
+      const localIso = new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 19);
+      $("#ts-pick").value = localIso;
+    }
+  }
+
+  function parseTimestampInput() {
+    const raw = $("#ts-in").value.trim();
+    if (!raw) return;
+    if (/^-?\d+(\.\d+)?$/.test(raw)) {
+      const n = Number(raw);
+      // Heuristic: >= 1e12 is milliseconds, otherwise seconds
+      showDate(new Date(Math.abs(n) >= 1e12 ? n : n * 1000));
+    } else {
+      showDate(new Date(raw));
+    }
+  }
+
+  $("#ts-in").addEventListener("input", parseTimestampInput);
+  $("#ts-pick").addEventListener("input", (e) => {
+    if (!e.target.value) return;
+    const d = new Date(e.target.value);
+    $("#ts-in").value = String(Math.floor(d.getTime() / 1000));
+    showDate(d, true);
+  });
+  $("#ts-now").addEventListener("click", () => {
+    const d = new Date();
+    $("#ts-in").value = String(Math.floor(d.getTime() / 1000));
+    showDate(d);
+  });
+  $("#ts-now").click();
+</script>
+</body>
+</html>

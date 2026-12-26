@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Générateur QR Code — Daily Tools</title>
+  <meta name="description" content="Créer un QR code propre (URL, Wi-Fi, vCard) sans tracking, exportable en SVG vectoriel ou PNG haute définition." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wdth,wght@12..96,75..100,600..800&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <script>(function(){try{var th=localStorage.getItem("theme");if(th==="dark"||th==="light")document.documentElement.dataset.theme=th;}catch(e){}})();</script>
+  <link rel="stylesheet" href="../shared.css" />
+  <style>
+    .qr-stage {
+      background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--r-md);
+      padding: 28px; display: grid; place-items: center; min-height: 320px;
+    }
+    .qr-stage svg { width: 260px; height: 260px; border-radius: 10px; box-shadow: 0 12px 30px -18px var(--shadow); }
+  </style>
+</head>
+<body>
+<main class="tool-main">
+  <section class="tool-head">
+    <h1>Générateur QR Code</h1>
+    <p>Génère un QR code direct (URL, Wi-Fi ou fiche contact vCard) sans lien raccourci ni tracking, exportable en SVG vectoriel ou PNG haute définition.</p>
+  </section>
+
+  <div class="grid-split">
+    <div class="panel">
+      <div class="tabs" role="tablist">
+        <button type="button" class="tab is-active" data-tab="text">URL / Texte</button>
+        <button type="button" class="tab" data-tab="wifi">Wi-Fi</button>
+        <button type="button" class="tab" data-tab="vcard">vCard</button>
+      </div>
+
+      <div class="tab-pane is-active" data-pane="text">
+        <div class="field">
+          <label for="qr-text">URL ou texte</label>
+          <textarea id="qr-text" class="input" style="min-height:96px">https://vulkreon.github.io/</textarea>
+        </div>
+      </div>
+
+      <div class="tab-pane" data-pane="wifi">
+        <div class="field"><label for="w-ssid">Nom du réseau (SSID)</label><input id="w-ssid" class="input" placeholder="MonWiFi" /></div>
+        <div class="field"><label for="w-pass">Mot de passe</label><input id="w-pass" class="input" placeholder="••••••••" /></div>
+        <div class="row-between">
+          <select id="w-sec" class="input" style="width:auto">
+            <option value="WPA" selected>WPA / WPA2 / WPA3</option>
+            <option value="WEP">WEP</option>
+            <option value="nopass">Ouvert (sans mdp)</option>
+          </select>
+          <label class="check"><input type="checkbox" id="w-hid" /> Réseau masqué</label>
+        </div>
+      </div>
+
+      <div class="tab-pane" data-pane="vcard">
+        <div class="grid-2">
+          <div class="field"><label for="vc-fn">Prénom</label><input id="vc-fn" class="input" placeholder="Hakim" /></div>
+          <div class="field"><label for="vc-ln">Nom</label><input id="vc-ln" class="input" placeholder="Redjem" /></div>
+        </div>
+        <div class="field"><label for="vc-tel">Téléphone</label><input id="vc-tel" class="input" placeholder="+33 7 …" /></div>
+        <div class="field"><label for="vc-mail">Email</label><input id="vc-mail" class="input" placeholder="nom@domaine.fr" /></div>
+        <div class="field"><label for="vc-url">Site web</label><input id="vc-url" class="input" placeholder="https://…" /></div>
+      </div>
+
+      <div class="grid-2">
+        <div class="field">
+          <label for="qr-ecc">Correction d'erreur</label>
+          <select id="qr-ecc" class="input">
+            <option value="L">L (7 %)</option>
+            <option value="M" selected>M (15 %)</option>
+            <option value="Q">Q (25 %)</option>
+            <option value="H">H (30 %)</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="qr-png-size">Taille PNG (px)</label>
+          <select id="qr-png-size" class="input">
+            <option value="512">512 × 512</option>
+            <option value="1024" selected>1024 × 1024</option>
+            <option value="2048">2048 × 2048</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="row">
+        <label class="row" style="gap:6px; font-size:13px; font-weight:600; color:var(--ink-2)">Modules <input type="color" id="qr-fg" value="#121419" /></label>
+        <label class="row" style="gap:6px; font-size:13px; font-weight:600; color:var(--ink-2)">Fond <input type="color" id="qr-bg" value="#ffffff" /></label>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="row-between">
+        <h2 class="panel-title">Aperçu</h2>
+        <div class="row">
+          <button type="button" class="btn btn-sm" id="qr-cp-svg">Copier SVG</button>
+          <button type="button" class="btn btn-sm" id="qr-dl-svg">SVG</button>
+          <button type="button" class="btn btn-sm btn-primary" id="qr-dl-png">Télécharger PNG</button>
+        </div>
+      </div>
+      <div class="qr-stage" id="qr-stage"></div>
+      <div class="alert is-err" id="qr-err" hidden></div>
+    </div>
+  </div>
+</main>
+
+<script type="module">
+  import { initToolPage, bindTabs, loadScript, downloadBlob, copyText, toast, $ } from "../shared.js";
+  initToolPage({ title: "QR Code" });
+  bindTabs();
+
+  const QR_URL = "https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js";
+  let mode = "text";
+  let currentSvg = "";
+
+  document.querySelectorAll(".tabs .tab").forEach((b) => {
+    b.addEventListener("click", () => { mode = b.dataset.tab; renderQr(); });
+  });
+
+  const wifiEsc = (s) => s.replace(/([\\;,:"])/g, "\\$1");
+
+  function payload() {
+    if (mode === "text") return $("#qr-text").value;
+    if (mode === "wifi") {
+      const ssid = $("#w-ssid").value;
+      if (!ssid) return "";
+      const sec = $("#w-sec").value;
+      const pass = sec === "nopass" ? "" : $("#w-pass").value;
+      return `WIFI:T:${sec};S:${wifiEsc(ssid)};P:${wifiEsc(pass)};${$("#w-hid").checked ? "H:true;" : ""};`;
+    }
+    const fn = $("#vc-fn").value.trim(), ln = $("#vc-ln").value.trim();
+    const lines = ["BEGIN:VCARD", "VERSION:3.0"];
+    if (fn || ln) { lines.push(`N:${ln};${fn};;;`); lines.push(`FN:${[fn, ln].filter(Boolean).join(" ")}`); }
+    if ($("#vc-tel").value.trim()) lines.push(`TEL:${$("#vc-tel").value.trim()}`);
+    if ($("#vc-mail").value.trim()) lines.push(`EMAIL:${$("#vc-mail").value.trim()}`);
+    if ($("#vc-url").value.trim()) lines.push(`URL:${$("#vc-url").value.trim()}`);
+    lines.push("END:VCARD");
+    return lines.length > 3 ? lines.join("\n") : "";
+  }
+
+  function buildSvg(qr, fg, bg) {
+    const n = qr.getModuleCount();
+    const q = 3; // quiet zone in modules
+    const total = n + q * 2;
+    let path = "";
+    for (let r = 0; r < n; r++) {
+      for (let c = 0; c < n; c++) {
+        if (qr.isDark(r, c)) path += `M${c + q},${r + q}h1v1h-1z`;
+      }
+    }
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${total} ${total}" shape-rendering="crispEdges"><rect width="${total}" height="${total}" fill="${bg}"/><path d="${path}" fill="${fg}"/></svg>`;
+  }
+
+  async function renderQr() {
+    await loadScript(QR_URL);
+    const data = payload();
+    $("#qr-err").hidden = true;
+    if (!data) {
+      currentSvg = "";
+      $("#qr-stage").innerHTML = `<span class="muted">Remplis les champs à gauche pour générer le QR code.</span>`;
+      return;
+    }
+    try {
+      const qr = window.qrcode(0, $("#qr-ecc").value);
+      // UTF-8 byte mode
+      const bytes = new TextEncoder().encode(data);
+      let bin = "";
+      bytes.forEach((b) => (bin += String.fromCharCode(b)));
+      qr.addData(bin, "Byte");
+      qr.make();
+      currentSvg = buildSvg(qr, $("#qr-fg").value, $("#qr-bg").value);
+      $("#qr-stage").innerHTML = currentSvg;
+    } catch (e) {
+      currentSvg = "";
+      $("#qr-err").textContent = "Texte trop long pour un QR code avec ce niveau de correction.";
+      $("#qr-err").hidden = false;
+    }
+  }
+
+  ["qr-text", "w-ssid", "w-pass", "w-sec", "w-hid", "vc-fn", "vc-ln", "vc-tel", "vc-mail", "vc-url", "qr-ecc", "qr-fg", "qr-bg"].forEach((id) => {
+    $(`#${id}`).addEventListener("input", renderQr);
+    $(`#${id}`).addEventListener("change", renderQr);
+  });
+
+  $("#qr-cp-svg").addEventListener("click", () => { if (currentSvg) copyText(currentSvg, "SVG copié !"); });
+  $("#qr-dl-svg").addEventListener("click", () => {
+    if (!currentSvg) return;
+    downloadBlob(new Blob([currentSvg], { type: "image/svg+xml;charset=utf-8" }), "qrcode.svg");
+  });
+  $("#qr-dl-png").addEventListener("click", () => {
+    if (!currentSvg) return;
+    const size = Number($("#qr-png-size").value) || 1024;
+    const img = new Image();
+    const url = URL.createObjectURL(new Blob([currentSvg], { type: "image/svg+xml" }));
+    img.onload = () => {
+      const c = document.createElement("canvas");
+      c.width = size; c.height = size;
+      c.getContext("2d").drawImage(img, 0, 0, size, size);
+      URL.revokeObjectURL(url);
+      c.toBlob((blob) => { downloadBlob(blob, "qrcode.png"); toast("PNG téléchargé !"); }, "image/png");
+    };
+    img.src = url;
+  });
+
+  renderQr();
+</script>
+</body>
+</html>

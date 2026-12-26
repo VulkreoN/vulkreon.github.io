@@ -2,8 +2,31 @@
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url>
     <loc>https://vulkreon.github.io/</loc>
-    <lastmod>2026-12-14</lastmod>
+    <lastmod>2026-12-26</lastmod>
     <changefreq>monthly</changefreq>
     <priority>1.0</priority>
   </url>
+  <url>
+    <loc>https://vulkreon.github.io/tools/</loc>
+    <lastmod>2026-12-26</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.7</priority>
+  </url>
+  <url><loc>https://vulkreon.github.io/tools/pdf/</loc><lastmod>2026-12-26</lastmod></url>
+  <url><loc>https://vulkreon.github.io/tools/filigrane/</loc><lastmod>2026-12-26</lastmod></url>
+  <url><loc>https://vulkreon.github.io/tools/collage/</loc><lastmod>2026-12-26</lastmod></url>
+  <url><loc>https://vulkreon.github.io/tools/img/</loc><lastmod>2026-12-26</lastmod></url>
+  <url><loc>https://vulkreon.github.io/tools/video/</loc><lastmod>2026-12-26</lastmod></url>
+  <url><loc>https://vulkreon.github.io/tools/frame/</loc><lastmod>2026-12-26</lastmod></url>
+  <url><loc>https://vulkreon.github.io/tools/audio/</loc><lastmod>2026-12-26</lastmod></url>
+  <url><loc>https://vulkreon.github.io/tools/mic/</loc><lastmod>2026-12-26</lastmod></url>
+  <url><loc>https://vulkreon.github.io/tools/ocr/</loc><lastmod>2026-12-26</lastmod></url>
+  <url><loc>https://vulkreon.github.io/tools/table/</loc><lastmod>2026-12-26</lastmod></url>
+  <url><loc>https://vulkreon.github.io/tools/md/</loc><lastmod>2026-12-26</lastmod></url>
+  <url><loc>https://vulkreon.github.io/tools/zip/</loc><lastmod>2026-12-26</lastmod></url>
+  <url><loc>https://vulkreon.github.io/tools/dev/</loc><lastmod>2026-12-26</lastmod></url>
+  <url><loc>https://vulkreon.github.io/tools/convert/</loc><lastmod>2026-12-26</lastmod></url>
+  <url><loc>https://vulkreon.github.io/tools/sqlite/</loc><lastmod>2026-12-26</lastmod></url>
+  <url><loc>https://vulkreon.github.io/tools/mermaid/</loc><lastmod>2026-12-26</lastmod></url>
+  <url><loc>https://vulkreon.github.io/tools/qr/</loc><lastmod>2026-12-26</lastmod></url>
 </urlset>

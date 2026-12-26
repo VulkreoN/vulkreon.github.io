@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Markdown → PDF / HTML — Daily Tools</title>
+  <meta name="description" content="Éditeur Markdown split-screen en direct avec export PDF propre (sans filigrane) et HTML autonome." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wdth,wght@12..96,75..100,600..800&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <script>(function(){try{var th=localStorage.getItem("theme");if(th==="dark"||th==="light")document.documentElement.dataset.theme=th;}catch(e){}})();</script>
+  <link rel="stylesheet" href="../shared.css" />
+  <style>
+    .md-split { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; min-height: 62vh; }
+    .md-editor { height: 100%; min-height: 520px; font-size: 14px; line-height: 1.6; }
+    .md-preview {
+      background: #ffffff; color: #121419; border: 1px solid var(--line);
+      border-radius: var(--r-md); padding: 28px 32px; overflow: auto; min-height: 520px;
+      line-height: 1.65;
+    }
+    .md-preview h1, .md-preview h2, .md-preview h3 { font-family: var(--font-display); margin: 1.2em 0 .45em; line-height: 1.2; color: #121419; }
+    .md-preview h1:first-child { margin-top: 0; font-size: 28px; border-bottom: 2px solid #e5e7eb; padding-bottom: 8px; }
+    .md-preview h2 { font-size: 20px; }
+    .md-preview p { margin: 0 0 .85em; }
+    .md-preview ul, .md-preview ol { margin: 0 0 .85em; padding-left: 22px; }
+    .md-preview li { margin-bottom: 4px; }
+    .md-preview blockquote { margin: 0 0 1em; padding: 10px 14px; border-left: 3px solid #3F3CFF; background: #f5f6fa; color: #374151; border-radius: 6px; }
+    .md-preview code { background: #f3f4f6; padding: 2px 5px; border-radius: 5px; font-size: 0.88em; }
+    .md-preview pre { background: #14161b; color: #f1f3f6; padding: 14px 16px; border-radius: 10px; overflow: auto; }
+    .md-preview pre code { background: none; padding: 0; color: inherit; }
+    .md-preview table { width: 100%; border-collapse: collapse; margin: 0 0 1em; font-size: 14px; }
+    .md-preview th, .md-preview td { border: 1px solid #d1d5db; padding: 7px 10px; text-align: left; }
+    .md-preview th { background: #f3f4f6; }
+    .md-preview hr { border: 0; border-top: 1px solid #e5e7eb; margin: 1.4em 0; }
+    .md-preview a { color: #2A28B8; text-decoration: underline; }
+    @media (max-width: 860px) { .md-split { grid-template-columns: 1fr; } }
+    @media print {
+      body { background: #fff !important; }
+      .topbar, .tool-head, .md-bar, .md-editor-panel, .tool-footer, .toast { display: none !important; }
+      .tool-main { width: 100% !important; max-width: none !important; padding: 0 !important; margin: 0 !important; }
+      .md-split { display: block !important; }
+      .md-preview { border: 0 !important; border-radius: 0 !important; padding: 0 !important; box-shadow: none !important; overflow: visible !important; }
+    }
+  </style>
+</head>
+<body>
+<main class="tool-main">
+  <section class="tool-head">
+    <h1>Markdown → PDF / HTML</h1>
+    <p>Écris ou colle ton Markdown à gauche, aperçu imprimable propre à droite (sauvegardé automatiquement dans ton navigateur). Export PDF via l'impression navigateur sans aucun filigrane.</p>
+  </section>
+
+  <div class="row-between md-bar">
+    <div class="row">
+      <button type="button" class="btn btn-sm" id="md-sample">Modèle</button>
+      <label class="btn btn-sm">Importer .md <input type="file" id="md-open" accept=".md,.markdown,.txt" hidden /></label>
+      <button type="button" class="btn btn-sm btn-danger" id="md-clear">Vider</button>
+      <span class="muted" id="md-stats"></span>
+    </div>
+    <div class="row">
+      <button type="button" class="btn" id="md-html">Télécharger HTML</button>
+      <button type="button" class="btn btn-primary" id="md-pdf">Exporter en PDF</button>
+    </div>
+  </div>
+
+  <div class="md-split">
+    <div class="panel md-editor-panel" style="padding:12px">
+      <textarea id="md-src" class="input mono md-editor" placeholder="# Mon document&#10;&#10;Écris ici en Markdown…"></textarea>
+    </div>
+    <article id="md-preview" class="md-preview"></article>
+  </div>
+</main>
+
+<script type="module">
+  import { initToolPage, loadScript, downloadBlob, toast, $ } from "../shared.js";
+  initToolPage({ title: "Markdown → PDF" });
+
+  const MARKED_URL = "https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js";
+  const STORAGE_KEY = "tool_md_draft";
+
+  const SAMPLE = `# Compte-rendu technique
+
+> Document rédigé localement — exportable en PDF propre (Cmd+P / bouton **Exporter en PDF**).
+
+## Points clés
+
+- **Architecture** : 100 % côté client, zéro dépendance serveur.
+- **Performance** : rendu instantané et sauvegarde automatique locale.
+
+| Étape | Statut | Notes |
+| --- | --- | --- |
+| Conception | Validé | Maquette approuvée |
+| Livraison | En cours | Tests E2E à finaliser |
+
+\`\`\`ts
+export const ready = true;
+\`\`\`
+`;
+
+  function sanitizeHtml(html) {
+    const doc = new DOMParser().parseFromString(html, "text/html");
+    doc.querySelectorAll("script, iframe, object, embed, form, base").forEach((el) => el.remove());
+    doc.querySelectorAll("*").forEach((el) => {
+      for (const attr of [...el.attributes]) {
+        const name = attr.name.toLowerCase();
+        const val = attr.value.trim().toLowerCase();
+        if (name.startsWith("on") || ((name === "href" || name === "src") && val.startsWith("javascript:"))) {
+          el.removeAttribute(attr.name);
+        }
+      }
+    });
+    return doc.body.innerHTML;
+  }
+
+  let markedReady = false;
+  async function render() {
+    const src = $("#md-src").value;
+    try { localStorage.setItem(STORAGE_KEY, src); } catch {}
+    const words = src.trim() ? src.trim().split(/\s+/).length : 0;
+    $("#md-stats").textContent = `${words} mot${words > 1 ? "s" : ""} · ${src.length} car.`;
+    if (!markedReady) {
+      await loadScript(MARKED_URL);
+      window.marked.setOptions({ gfm: true, breaks: true });
+      markedReady = true;
+    }
+    $("#md-preview").innerHTML = sanitizeHtml(window.marked.parse(src));
+  }
+
+  try {
+    const saved = localStorage.getItem(STORAGE_KEY);
+    $("#md-src").value = saved !== null ? saved : SAMPLE;
+  } catch {
+    $("#md-src").value = SAMPLE;
+  }
+  render();
+
+  $("#md-src").addEventListener("input", render);
+  $("#md-sample").addEventListener("click", () => { $("#md-src").value = SAMPLE; render(); });
+  $("#md-clear").addEventListener("click", () => { $("#md-src").value = ""; render(); });
+  $("#md-open").addEventListener("change", async (e) => {
+    const f = e.target.files[0];
+    if (!f) return;
+    $("#md-src").value = await f.text();
+    render();
+    toast(`${f.name} chargé`);
+  });
+
+  $("#md-pdf").addEventListener("click", () => window.print());
+
+  $("#md-html").addEventListener("click", () => {
+    const html = `<!DOCTYPE html><html lang="fr"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Document</title><style>body{max-width:780px;margin:40px auto;padding:0 20px;font-family:system-ui,-apple-system,sans-serif;line-height:1.65;color:#121419}pre{background:#14161b;color:#f1f3f6;padding:14px;border-radius:10px;overflow:auto}code{background:#f3f4f6;padding:2px 5px;border-radius:5px}pre code{background:none;padding:0}blockquote{border-left:3px solid #3F3CFF;margin:0 0 1em;padding:10px 14px;background:#f5f6fa}table{width:100%;border-collapse:collapse}th,td{border:1px solid #d1d5db;padding:7px 10px;text-align:left}th{background:#f3f4f6}</style></head><body>${$("#md-preview").innerHTML}</body></html>`;
+    downloadBlob(new Blob([html], { type: "text/html;charset=utf-8" }), "document.html");
+    toast("HTML autonome téléchargé !");
+  });
+</script>
+</body>
+</html>

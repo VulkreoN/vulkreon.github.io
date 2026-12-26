@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Coupeur audio — Daily Tools</title>
+  <meta name="description" content="Couper un fichier audio, appliquer un fade-in/fade-out ou normaliser le volume en WAV 100 % localement via Web Audio API." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wdth,wght@12..96,75..100,600..800&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <script>(function(){try{var th=localStorage.getItem("theme");if(th==="dark"||th==="light")document.documentElement.dataset.theme=th;}catch(e){}})();</script>
+  <link rel="stylesheet" href="../shared.css" />
+  <style>
+    .wave-wrap {
+      position: relative; background: var(--surface-2); border: 1px solid var(--line);
+      border-radius: var(--r-sm); overflow: hidden; cursor: crosshair; touch-action: none;
+    }
+    #wave { display: block; width: 100%; height: 170px; }
+  </style>
+</head>
+<body>
+<main class="tool-main">
+  <section class="tool-head">
+    <h1>Coupeur audio</h1>
+    <p>Visualise la forme d'onde, sélectionne l'extrait à garder, ajoute un fade-in / fade-out ou normalise le volume — export WAV 16-bit instantané via Web Audio API (zéro lib externe).</p>
+  </section>
+
+  <div class="panel">
+    <div class="dropzone" id="au-drop" tabindex="0" role="button">
+      <input type="file" id="au-input" accept="audio/*" />
+      <strong>Dépose un fichier audio (MP3, WAV, OGG, M4A, FLAC…)</strong>
+      <span id="au-meta">Aucun fichier chargé</span>
+    </div>
+
+    <div id="au-work" class="stack" style="gap:16px" hidden>
+      <div class="wave-wrap" id="wave-wrap" title="Clique-glisse pour sélectionner la plage">
+        <canvas id="wave" width="1100" height="220"></canvas>
+      </div>
+
+      <div class="grid-2">
+        <div class="field">
+          <label for="au-start">Début <span id="au-start-v" class="mono">0:00.0</span></label>
+          <input type="range" id="au-start" min="0" max="10" step="0.05" value="0" />
+        </div>
+        <div class="field">
+          <label for="au-end">Fin <span id="au-end-v" class="mono">0:00.0</span></label>
+          <input type="range" id="au-end" min="0" max="10" step="0.05" value="10" />
+        </div>
+      </div>
+
+      <div class="grid-3">
+        <div class="field">
+          <label for="au-fi">Fade-in (s)</label>
+          <input type="number" id="au-fi" class="input" value="0" min="0" max="30" step="0.1" />
+        </div>
+        <div class="field">
+          <label for="au-fo">Fade-out (s)</label>
+          <input type="number" id="au-fo" class="input" value="0" min="0" max="30" step="0.1" />
+        </div>
+        <div class="field" style="align-self: end">
+          <label class="check"><input type="checkbox" id="au-norm" /> Normaliser le volume (0 dB)</label>
+        </div>
+      </div>
+
+      <div class="row-between">
+        <div class="row">
+          <button type="button" class="btn" id="au-play">▶ Écouter l'extrait</button>
+          <button type="button" class="btn" id="au-stop" disabled>■ Stop</button>
+          <span class="tag" id="au-dur">Durée : 0:00.0</span>
+        </div>
+        <button type="button" class="btn btn-primary" id="au-export">Télécharger en WAV</button>
+      </div>
+    </div>
+  </div>
+</main>
+
+<script type="module">
+  import { initToolPage, bindDropzone, downloadBlob, fmtTime, toast, $ } from "../shared.js";
+  initToolPage({ title: "Coupeur audio" });
+
+  let ctx = null;
+  let audioBuf = null;
+  let srcName = "audio";
+  let playing = null;
+  let playStartAt = 0;
+  let playOffset = 0;
+  let rafId = null;
+
+  function getCtx() {
+    if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
+    return ctx;
+  }
+
+  function bounds() {
+    const a = Number($("#au-start").value) || 0;
+    const b = Number($("#au-end").value) || (audioBuf?.duration || 0);
+    return a <= b ? [a, b] : [b, a];
+  }
+
+  function drawWave(cursorSec = null) {
+    if (!audioBuf) return;
+    const c = $("#wave");
+    const g = c.getContext("2d");
+    const w = c.width, h = c.height;
+    g.clearRect(0, 0, w, h);
+
+    const data = audioBuf.getChannelData(0);
+    const step = Math.max(1, Math.floor(data.length / w));
+    const [s, e] = bounds();
+    const dur = audioBuf.duration;
+    const sx = (s / dur) * w;
+    const ex = (e / dur) * w;
+
+    // Selection band
+    g.fillStyle = "rgba(63, 60, 255, 0.16)";
+    g.fillRect(sx, 0, ex - sx, h);
+
+    const accent = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#3F3CFF";
+    const muted = getComputedStyle(document.documentElement).getPropertyValue("--ink-3").trim() || "#8B909B";
+
+    for (let x = 0; x < w; x++) {
+      let min = 1, max = -1;
+      const base = x * step;
+      for (let j = 0; j < step && base + j < data.length; j++) {
+        const v = data[base + j];
+        if (v < min) min = v;
+        if (v > max) max = v;
+      }
+      g.fillStyle = x >= sx && x <= ex ? accent : muted;
+      const y1 = ((1 - max) * h) / 2;
+      const y2 = ((1 - min) * h) / 2;
+      g.fillRect(x, y1, 1, Math.max(1, y2 - y1));
+    }
+
+    // Handles
+    g.fillStyle = accent;
+    g.fillRect(sx - 1, 0, 2, h);
+    g.fillRect(ex - 1, 0, 2, h);
+
+    if (cursorSec != null) {
+      const cx = (cursorSec / dur) * w;
+      g.fillStyle = "#19A974";
+      g.fillRect(cx - 1, 0, 2, h);
+    }
+  }
+
+  function updateUI() {
+    const [s, e] = bounds();
+    $("#au-start-v").textContent = fmtTime(s);
+    $("#au-end-v").textContent = fmtTime(e);
+    $("#au-dur").textContent = `Durée : ${fmtTime(Math.max(0, e - s))}`;
+    drawWave();
+  }
+
+  function stopPlayback() {
+    if (playing) {
+      try { playing.stop(); } catch {}
+      playing = null;
+    }
+    cancelAnimationFrame(rafId);
+    $("#au-stop").disabled = true;
+    drawWave();
+  }
+
+  bindDropzone($("#au-drop"), $("#au-input"), async ([file]) => {
+    if (!file) return;
+    stopPlayback();
+    try {
+      srcName = file.name.replace(/\.[^.]+$/, "");
+      audioBuf = await getCtx().decodeAudioData(await file.arrayBuffer());
+      const dur = audioBuf.duration;
+      $("#au-start").max = dur; $("#au-start").value = 0;
+      $("#au-end").max = dur; $("#au-end").value = dur;
+      $("#au-meta").textContent = `${file.name} · ${fmtTime(dur)} · ${audioBuf.sampleRate} Hz · ${audioBuf.numberOfChannels} ch`;
+      $("#au-work").hidden = false;
+      updateUI();
+    } catch {
+      toast("Impossible de décoder ce fichier audio");
+    }
+  });
+
+  $("#au-start").addEventListener("input", updateUI);
+  $("#au-end").addEventListener("input", updateUI);
+
+  // Drag directly on waveform to set start/end
+  let dragStartSec = null;
+  function xToSec(e) {
+    const r = $("#wave").getBoundingClientRect();
+    const pct = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width));
+    return pct * (audioBuf?.duration || 0);
+  }
+  $("#wave-wrap").addEventListener("pointerdown", (e) => {
+    if (!audioBuf) return;
+    dragStartSec = xToSec(e);
+    $("#wave-wrap").setPointerCapture(e.pointerId);
+  });
+  $("#wave-wrap").addEventListener("pointermove", (e) => {
+    if (dragStartSec == null) return;
+    const cur = xToSec(e);
+    $("#au-start").value = Math.min(dragStartSec, cur).toFixed(2);
+    $("#au-end").value = Math.max(dragStartSec, cur).toFixed(2);
+    updateUI();
+  });
+  $("#wave-wrap").addEventListener("pointerup", () => { dragStartSec = null; });
+
+  function renderTrimmedBuffer() {
+    const [s, e] = bounds();
+    const sr = audioBuf.sampleRate;
+    const sIdx = Math.floor(s * sr);
+    const eIdx = Math.min(audioBuf.length, Math.max(sIdx + 1, Math.floor(e * sr)));
+    const len = eIdx - sIdx;
+    const chs = audioBuf.numberOfChannels;
+    const out = getCtx().createBuffer(chs, len, sr);
+    const fi = Math.max(0, Number($("#au-fi").value) || 0) * sr;
+    const fo = Math.max(0, Number($("#au-fo").value) || 0) * sr;
+    const normalize = $("#au-norm").checked;
+
+    let peak = 0;
+    for (let c = 0; c < chs; c++) {
+      const src = audioBuf.getChannelData(c).subarray(sIdx, eIdx);
+      const dst = out.getChannelData(c);
+      for (let i = 0; i < len; i++) {
+        let v = src[i];
+        if (fi > 0 && i < fi) v *= i / fi;
+        if (fo > 0 && i > len - fo) v *= (len - i) / fo;
+        dst[i] = v;
+        const a = Math.abs(v);
+        if (a > peak) peak = a;
+      }
+    }
+    if (normalize && peak > 0.0001) {
+      const gain = 0.99 / peak;
+      for (let c = 0; c < chs; c++) {
+        const dst = out.getChannelData(c);
+        for (let i = 0; i < len; i++) dst[i] *= gain;
+      }
+    }
+    return out;
+  }
+
+  $("#au-play").addEventListener("click", async () => {
+    if (!audioBuf) return;
+    stopPlayback();
+    const ac = getCtx();
+    if (ac.state === "suspended") await ac.resume();
+    const trimmed = renderTrimmedBuffer();
+    const node = ac.createBufferSource();
+    node.buffer = trimmed;
+    node.connect(ac.destination);
+    const [s, e] = bounds();
+    playOffset = s;
+    playStartAt = ac.currentTime;
+    playing = node;
+    $("#au-stop").disabled = false;
+    node.onended = () => { if (playing === node) stopPlayback(); };
+    node.start();
+    const tick = () => {
+      if (!playing) return;
+      const cur = playOffset + (ac.currentTime - playStartAt);
+      if (cur <= e) {
+        drawWave(cur);
+        rafId = requestAnimationFrame(tick);
+      }
+    };
+    tick();
+  });
+  $("#au-stop").addEventListener("click", stopPlayback);
+
+  function encodeWav(buf) {
+    const chs = buf.numberOfChannels;
+    const sr = buf.sampleRate;
+    const len = buf.length;
+    const dataSize = len * chs * 2;
+    const ab = new ArrayBuffer(44 + dataSize);
+    const v = new DataView(ab);
+    const wStr = (off, s) => { for (let i = 0; i < s.length; i++) v.setUint8(off + i, s.charCodeAt(i)); };
+    wStr(0, "RIFF"); v.setUint32(4, 36 + dataSize, true);
+    wStr(8, "WAVE"); wStr(12, "fmt "); v.setUint32(16, 16, true);
+    v.setUint16(20, 1, true); v.setUint16(22, chs, true);
+    v.setUint32(24, sr, true); v.setUint32(28, sr * chs * 2, true);
+    v.setUint16(32, chs * 2, true); v.setUint16(34, 16, true);
+    wStr(36, "data"); v.setUint32(40, dataSize, true);
+
+    const channels = Array.from({ length: chs }, (_, c) => buf.getChannelData(c));
+    let off = 44;
+    for (let i = 0; i < len; i++) {
+      for (let c = 0; c < chs; c++) {
+        const sample = Math.max(-1, Math.min(1, channels[c][i]));
+        v.setInt16(off, sample < 0 ? sample * 0x8000 : sample * 0x7fff, true);
+        off += 2;
+      }
+    }
+    return new Blob([ab], { type: "audio/wav" });
+  }
+
+  $("#au-export").addEventListener("click", () => {
+    if (!audioBuf) return;
+    downloadBlob(encodeWav(renderTrimmedBuffer()), `${srcName}-cut.wav`);
+    toast("Extrait WAV téléchargé !");
+  });
+</script>
+</body>
+</html>

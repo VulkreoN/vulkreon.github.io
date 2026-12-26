@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Inspecteur / éditeur ZIP — Daily Tools</title>
+  <meta name="description" content="Ouvrir un fichier ZIP, prévisualiser texte ou images, ajouter ou supprimer des fichiers et re-zipper 100 % localement." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wdth,wght@12..96,75..100,600..800&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <script>(function(){try{var th=localStorage.getItem("theme");if(th==="dark"||th==="light")document.documentElement.dataset.theme=th;}catch(e){}})();</script>
+  <link rel="stylesheet" href="../shared.css" />
+  <style>
+    .zip-list { display: grid; gap: 6px; max-height: 440px; overflow: auto; }
+    .zip-row {
+      display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 10px; align-items: center;
+      padding: 8px 12px; border-radius: var(--r-sm); background: var(--surface-2); border: 1px solid var(--line);
+      font-size: 13.5px;
+    }
+    .zip-row.is-active { border-color: var(--accent); background: var(--accent-soft); }
+    .zip-path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); font-size: 13px; cursor: pointer; }
+    .zip-preview {
+      background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--r-sm);
+      padding: 14px; min-height: 260px; max-height: 480px; overflow: auto;
+    }
+    .zip-preview pre { margin: 0; font-size: 12.5px; white-space: pre-wrap; word-break: break-word; }
+    .zip-preview img { max-width: 100%; max-height: 420px; border-radius: 6px; }
+  </style>
+</head>
+<body>
+<main class="tool-main">
+  <section class="tool-head">
+    <h1>Inspecteur / éditeur ZIP</h1>
+    <p>Explore une archive <code>.zip</code> sans tout extraire sur ton disque : prévisualise texte ou images, extrais un fichier précis, ajoutes-en ou supprimes-en puis re-zippe.</p>
+  </section>
+
+  <div class="panel">
+    <div class="dropzone" id="zip-drop" tabindex="0" role="button" style="padding:22px">
+      <input type="file" id="zip-input" accept=".zip,application/zip" />
+      <strong>Dépose un fichier .zip ici</strong>
+      <span id="zip-label">Ou clique sur « Nouvelle archive vide » pour créer un ZIP</span>
+    </div>
+
+    <div class="row-between">
+      <div class="row">
+        <button type="button" class="btn btn-sm" id="zip-new">Nouvelle archive vide</button>
+        <label class="btn btn-sm" id="zip-add-wrap" hidden>
+          + Ajouter des fichiers
+          <input type="file" id="zip-add" multiple hidden />
+        </label>
+        <span class="tag" id="zip-stats" hidden>0 fichier</span>
+      </div>
+      <button type="button" class="btn btn-primary" id="zip-export" disabled>Télécharger le ZIP</button>
+    </div>
+  </div>
+
+  <div class="grid-2" id="zip-work" hidden>
+    <div class="panel">
+      <div class="row-between">
+        <h2 class="panel-title">Contenu</h2>
+        <input type="search" id="zip-search" class="input" style="width:190px; padding:6px 10px" placeholder="Filtrer…" />
+      </div>
+      <div class="zip-list" id="zip-list"></div>
+    </div>
+
+    <div class="panel">
+      <div class="row-between">
+        <h2 class="panel-title">Aperçu</h2>
+        <span class="muted mono" id="zip-prev-name" style="font-size:12.5px"></span>
+      </div>
+      <div class="zip-preview" id="zip-preview">
+        <span class="muted">Clique sur un fichier à gauche pour le prévisualiser.</span>
+      </div>
+    </div>
+  </div>
+</main>
+
+<script type="module">
+  import { initToolPage, bindDropzone, loadScript, downloadBlob, fmtBytes, toast, $, esc } from "../shared.js";
+  initToolPage({ title: "Inspecteur ZIP" });
+
+  const JSZIP_URL = "https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js";
+  const IMG_RE = /\.(png|jpe?g|webp|gif|svg|bmp|ico)$/i;
+  const TXT_RE = /\.(txt|md|json|js|mjs|cjs|ts|tsx|jsx|css|html?|xml|yml|yaml|csv|tsv|sql|sh|py|rs|c|cpp|h|java|toml|ini|env|log|gitignore)$/i;
+
+  let zip = null;
+  let zipName = "archive.zip";
+  let activePath = null;
+  let previewObjUrl = null;
+
+  async function ensureJSZip() {
+    await loadScript(JSZIP_URL);
+    return window.JSZip;
+  }
+
+  function entries() {
+    if (!zip) return [];
+    const list = [];
+    zip.forEach((path, entry) => { if (!entry.dir) list.push({ path, entry }); });
+    return list.sort((a, b) => a.path.localeCompare(b.path));
+  }
+
+  function renderList() {
+    const all = entries();
+    const q = $("#zip-search").value.trim().toLowerCase();
+    const filtered = q ? all.filter((e) => e.path.toLowerCase().includes(q)) : all;
+
+    $("#zip-work").hidden = false;
+    $("#zip-add-wrap").hidden = false;
+    $("#zip-stats").hidden = false;
+    $("#zip-stats").textContent = `${all.length} fichier${all.length > 1 ? "s" : ""}`;
+    $("#zip-export").disabled = all.length === 0;
+
+    $("#zip-list").innerHTML = filtered.length
+      ? filtered.map(({ path, entry }) => {
+          const size = entry._data?.uncompressedSize;
+          return `
+            <div class="zip-row ${activePath === path ? "is-active" : ""}" data-path="${esc(path)}">
+              <span class="zip-path" data-act="view" title="${esc(path)}">${esc(path)}</span>
+              <span class="muted">${size != null ? fmtBytes(size) : ""}</span>
+              <div class="row" style="gap:4px">
+                <button type="button" class="btn btn-sm" data-act="get" title="Extraire ce fichier">↓</button>
+                <button type="button" class="btn btn-sm btn-danger" data-act="del" title="Supprimer">✕</button>
+              </div>
+            </div>`;
+        }).join("")
+      : `<span class="muted">Aucun fichier dans l'archive.</span>`;
+  }
+
+  async function previewFile(path) {
+    const entry = zip?.file(path);
+    if (!entry) return;
+    activePath = path;
+    renderList();
+    $("#zip-prev-name").textContent = path;
+    if (previewObjUrl) { URL.revokeObjectURL(previewObjUrl); previewObjUrl = null; }
+
+    const box = $("#zip-preview");
+    if (IMG_RE.test(path)) {
+      const blob = await entry.async("blob");
+      previewObjUrl = URL.createObjectURL(blob);
+      box.innerHTML = `<img src="${previewObjUrl}" alt="${esc(path)}" />`;
+    } else if (TXT_RE.test(path)) {
+      const text = await entry.async("string");
+      const truncated = text.length > 120000 ? text.slice(0, 120000) + "\n\n… (tronqué à 120 Ko pour l'aperçu)" : text;
+      box.innerHTML = `<pre>${esc(truncated)}</pre>`;
+    } else {
+      const u8 = await entry.async("uint8array");
+      box.innerHTML = `<p class="muted">Fichier binaire (${fmtBytes(u8.length)}). Utilise le bouton ↓ pour l'extraire.</p>`;
+    }
+  }
+
+  bindDropzone($("#zip-drop"), $("#zip-input"), async ([file]) => {
+    if (!file) return;
+    try {
+      const JSZip = await ensureJSZip();
+      zip = await JSZip.loadAsync(await file.arrayBuffer());
+      zipName = file.name;
+      activePath = null;
+      $("#zip-label").textContent = `${file.name} (${fmtBytes(file.size)})`;
+      $("#zip-preview").innerHTML = `<span class="muted">Clique sur un fichier à gauche pour le prévisualiser.</span>`;
+      $("#zip-prev-name").textContent = "";
+      renderList();
+      toast("Archive ouverte !");
+    } catch {
+      toast("Archive ZIP invalide ou corrompue");
+    }
+  });
+
+  $("#zip-new").addEventListener("click", async () => {
+    const JSZip = await ensureJSZip();
+    zip = new JSZip();
+    zipName = "nouvelle-archive.zip";
+    activePath = null;
+    $("#zip-label").textContent = "Archive vide prête";
+    $("#zip-preview").innerHTML = `<span class="muted">Ajoute des fichiers avec le bouton « + Ajouter des fichiers ».</span>`;
+    renderList();
+  });
+
+  $("#zip-add").addEventListener("change", async (e) => {
+    if (!zip) return;
+    const files = [...e.target.files];
+    for (const f of files) zip.file(f.name, await f.arrayBuffer());
+    e.target.value = "";
+    renderList();
+    toast(`${files.length} fichier(s) ajouté(s)`);
+  });
+
+  $("#zip-list").addEventListener("click", async (e) => {
+    const el = e.target.closest("[data-act]");
+    const row = e.target.closest(".zip-row");
+    if (!el || !row) return;
+    const path = row.dataset.path;
+    const act = el.dataset.act;
+    if (act === "view") await previewFile(path);
+    else if (act === "get") {
+      const blob = await zip.file(path).async("blob");
+      downloadBlob(blob, path.split("/").pop() || "fichier");
+    } else if (act === "del") {
+      zip.remove(path);
+      if (activePath === path) {
+        activePath = null;
+        $("#zip-preview").innerHTML = `<span class="muted">Fichier supprimé.</span>`;
+        $("#zip-prev-name").textContent = "";
+      }
+      renderList();
+      toast("Retiré de l'archive");
+    }
+  });
+
+  $("#zip-search").addEventListener("input", renderList);
+
+  $("#zip-export").addEventListener("click", async () => {
+    if (!zip) return;
+    const blob = await zip.generateAsync({ type: "blob", compression: "DEFLATE", compressionOptions: { level: 6 } });
+    const outName = zipName.replace(/\.zip$/i, "") + "-modifie.zip";
+    downloadBlob(blob, outName);
+    toast(`ZIP prêt (${fmtBytes(blob.size)})`);
+  });
+</script>
+</body>
+</html>

@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Vidéo Discord (&lt; 10 Mo) — Daily Tools</title>
+  <meta name="description" content="Couper et compresser une vidéo sous 10 Mo pour Discord ou la convertir en GIF 100 % localement via FFmpeg WebAssembly." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wdth,wght@12..96,75..100,600..800&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <script>(function(){try{var th=localStorage.getItem("theme");if(th==="dark"||th==="light")document.documentElement.dataset.theme=th;}catch(e){}})();</script>
+  <link rel="stylesheet" href="../shared.css" />
+  <style>
+    video { width: 100%; max-height: 360px; border-radius: var(--r-sm); background: #000; }
+    .log-box {
+      font-family: var(--font-mono); font-size: 12px; color: var(--ink-2);
+      background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--r-sm);
+      padding: 10px 12px; max-height: 110px; overflow: auto; white-space: pre-wrap;
+    }
+  </style>
+</head>
+<body>
+<main class="tool-main">
+  <section class="tool-head">
+    <h1>Vidéo Discord (&lt; 10 Mo)</h1>
+    <p>Coupe un clip et compresse-le automatiquement sous une taille cible en Mo (MP4 H.264 ou GIF) grâce à FFmpeg compilé en WebAssembly. Premier lancement : ~30 Mo de moteur mis en cache par le navigateur.</p>
+  </section>
+
+  <div class="panel">
+    <div class="dropzone" id="vid-drop" tabindex="0" role="button">
+      <input type="file" id="vid-input" accept="video/*" />
+      <strong>Dépose une vidéo (MP4, MOV, WebM, MKV…)</strong>
+      <span id="vid-meta">Aucun fichier chargé</span>
+    </div>
+
+    <div id="vid-work" class="grid-2" hidden>
+      <div class="stack">
+        <video id="vid-preview" controls></video>
+        <div class="row">
+          <button type="button" class="btn btn-sm" id="set-start">Début = position actuelle</button>
+          <button type="button" class="btn btn-sm" id="set-end">Fin = position actuelle</button>
+        </div>
+      </div>
+
+      <div class="stack">
+        <div class="grid-2">
+          <div class="field">
+            <label for="v-start">Début (sec)</label>
+            <input type="number" id="v-start" class="input" value="0" min="0" step="0.1" />
+          </div>
+          <div class="field">
+            <label for="v-end">Fin (sec)</label>
+            <input type="number" id="v-end" class="input" value="10" min="0.5" step="0.1" />
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <div class="field">
+            <label for="v-mode">Format</label>
+            <select id="v-mode" class="input">
+              <option value="mp4" selected>MP4 (H.264 + AAC)</option>
+              <option value="gif">GIF animé</option>
+            </select>
+          </div>
+          <div class="field" id="v-target-wrap">
+            <label for="v-target">Taille cible (Mo)</label>
+            <input type="number" id="v-target" class="input" value="9.5" min="1" max="100" step="0.5" />
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <div class="field">
+            <label for="v-scale">Hauteur max</label>
+            <select id="v-scale" class="input">
+              <option value="0">Originale</option>
+              <option value="720" selected>720p</option>
+              <option value="480">480p</option>
+              <option value="360">360p (léger / GIF)</option>
+            </select>
+          </div>
+          <div class="field" style="align-self: end">
+            <label class="check"><input type="checkbox" id="v-mute" /> Couper le son</label>
+          </div>
+        </div>
+
+        <div class="alert" id="v-estimate">Durée : — · Bitrate estimé : —</div>
+
+        <button type="button" class="btn btn-primary" id="v-run">Compresser la vidéo</button>
+        <div class="progress" id="v-prog-wrap" hidden><i id="v-prog"></i></div>
+        <div class="log-box" id="v-log" hidden></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="panel" id="v-result" hidden>
+    <div class="row-between">
+      <h2 class="panel-title">Résultat prêt <span class="tag is-ok" id="v-out-size"></span></h2>
+      <button type="button" class="btn btn-primary" id="v-download">Télécharger</button>
+    </div>
+    <video id="v-out-vid" controls hidden></video>
+    <img id="v-out-gif" alt="Aperçu GIF" style="max-width:100%; border-radius:10px" hidden />
+  </div>
+</main>
+
+<script type="module">
+  import { initToolPage, bindDropzone, loadScript, downloadBlob, fmtBytes, toast, $ } from "../shared.js";
+  initToolPage({ title: "Vidéo Discord" });
+
+  let srcFile = null;
+  let srcUrl = null;
+  let outBlob = null;
+  let outName = "clip.mp4";
+  let outUrl = null;
+  let ffmpeg = null;
+
+  function updateEstimate() {
+    const s = Math.max(0, Number($("#v-start").value) || 0);
+    const e = Math.max(s + 0.5, Number($("#v-end").value) || s + 1);
+    const dur = e - s;
+    const isGif = $("#v-mode").value === "gif";
+    $("#v-target-wrap").hidden = isGif;
+    if (isGif) {
+      $("#v-estimate").textContent = `Extrait : ${dur.toFixed(1)} s → GIF 12 fps`;
+      return;
+    }
+    const targetMB = Math.max(1, Number($("#v-target").value) || 9.5);
+    const audioKbps = $("#v-mute").checked ? 0 : 96;
+    const totalKbps = (targetMB * 8192 * 0.92) / dur;
+    const videoKbps = Math.max(120, Math.floor(totalKbps - audioKbps));
+    $("#v-estimate").textContent = `Extrait : ${dur.toFixed(1)} s · Cible ${targetMB} Mo → vidéo ~${videoKbps} kb/s` + (audioKbps ? ` + audio ${audioKbps} kb/s` : " (sans son)");
+  }
+
+  ["v-start", "v-end", "v-mode", "v-target", "v-mute"].forEach((id) => $(`#${id}`).addEventListener("input", updateEstimate));
+
+  bindDropzone($("#vid-drop"), $("#vid-input"), ([file]) => {
+    if (!file) return;
+    srcFile = file;
+    if (srcUrl) URL.revokeObjectURL(srcUrl);
+    srcUrl = URL.createObjectURL(file);
+    const v = $("#vid-preview");
+    v.src = srcUrl;
+    v.onloadedmetadata = () => {
+      $("#vid-meta").textContent = `${file.name} · ${fmtBytes(file.size)} · ${v.duration.toFixed(1)} s (${v.videoWidth}×${v.videoHeight})`;
+      $("#v-start").value = 0;
+      $("#v-end").value = v.duration.toFixed(1);
+      $("#v-start").max = v.duration.toFixed(1);
+      $("#v-end").max = v.duration.toFixed(1);
+      $("#vid-work").hidden = false;
+      updateEstimate();
+    };
+  });
+
+  $("#set-start").addEventListener("click", () => {
+    $("#v-start").value = $("#vid-preview").currentTime.toFixed(1);
+    updateEstimate();
+  });
+  $("#set-end").addEventListener("click", () => {
+    $("#v-end").value = $("#vid-preview").currentTime.toFixed(1);
+    updateEstimate();
+  });
+
+  async function ensureFFmpeg() {
+    if (ffmpeg) return ffmpeg;
+    const log = $("#v-log");
+    log.hidden = false;
+    log.textContent = "Chargement de FFmpeg WebAssembly (~30 Mo la première fois)…";
+    await loadScript("https://cdn.jsdelivr.net/npm/@ffmpeg/ffmpeg@0.12.10/dist/umd/ffmpeg.js");
+    await loadScript("https://cdn.jsdelivr.net/npm/@ffmpeg/util@0.12.1/dist/umd/index.js");
+    const { FFmpeg } = window.FFmpegWASM;
+    const { toBlobURL } = window.FFmpegUtil;
+
+    const instance = new FFmpeg();
+    instance.on("progress", ({ progress }) => {
+      const pct = Math.max(0, Math.min(100, Math.round(progress * 100)));
+      $("#v-prog").style.width = `${pct}%`;
+    });
+    instance.on("log", ({ message }) => {
+      log.textContent = message;
+    });
+
+    // Single-threaded @ffmpeg/core works on GitHub Pages without COOP/COEP headers;
+    // wrapping the UMD worker chunk in a Blob URL prevents cross-origin Worker errors.
+    const coreBase = "https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.10/dist/umd";
+    const classWorkerURL = await toBlobURL(
+      "https://cdn.jsdelivr.net/npm/@ffmpeg/ffmpeg@0.12.10/dist/umd/814.ffmpeg.js",
+      "text/javascript"
+    );
+    await instance.load({
+      coreURL: await toBlobURL(`${coreBase}/ffmpeg-core.js`, "text/javascript"),
+      wasmURL: await toBlobURL(`${coreBase}/ffmpeg-core.wasm`, "application/wasm"),
+      classWorkerURL,
+    });
+    ffmpeg = instance;
+    return ffmpeg;
+  }
+
+  $("#v-run").addEventListener("click", async () => {
+    if (!srcFile) return;
+    const btn = $("#v-run");
+    btn.disabled = true;
+    $("#v-prog-wrap").hidden = false;
+    $("#v-prog").style.width = "4%";
+    $("#v-result").hidden = true;
+
+    try {
+      const ff = await ensureFFmpeg();
+      const { fetchFile } = window.FFmpegUtil;
+      const ext = (srcFile.name.match(/\.[^.]+$/) || [".mp4"])[0].toLowerCase();
+      const inFile = `input${ext}`;
+      await ff.writeFile(inFile, await fetchFile(srcFile));
+
+      const start = Math.max(0, Number($("#v-start").value) || 0);
+      const end = Math.max(start + 0.5, Number($("#v-end").value) || start + 1);
+      const dur = end - start;
+      const mode = $("#v-mode").value;
+      const maxH = Number($("#v-scale").value) || 0;
+      const baseName = srcFile.name.replace(/\.[^.]+$/, "");
+
+      let args;
+      let outFile;
+      if (mode === "gif") {
+        outFile = "output.gif";
+        outName = `${baseName}.gif`;
+        const h = maxH || 360;
+        args = [
+          "-ss", String(start), "-t", String(dur), "-i", inFile,
+          "-vf", `fps=12,scale=-2:'min(${h},ih)':flags=lanczos,split[s0][s1];[s0]palettegen[p];[s1][p]paletteuse`,
+          outFile,
+        ];
+      } else {
+        outFile = "output.mp4";
+        outName = `${baseName}-discord.mp4`;
+        const targetMB = Math.max(1, Number($("#v-target").value) || 9.5);
+        const mute = $("#v-mute").checked;
+        const audioKbps = mute ? 0 : 96;
+        const videoKbps = Math.max(120, Math.floor((targetMB * 8192 * 0.92) / dur - audioKbps));
+        args = ["-ss", String(start), "-t", String(dur), "-i", inFile];
+        if (maxH) args.push("-vf", `scale=-2:'min(${maxH},ih)'`);
+        args.push("-c:v", "libx264", "-preset", "veryfast", "-b:v", `${videoKbps}k`, "-maxrate", `${Math.round(videoKbps * 1.25)}k`, "-bufsize", `${videoKbps * 2}k`, "-movflags", "+faststart");
+        if (mute) args.push("-an");
+        else args.push("-c:a", "aac", "-b:a", `${audioKbps}k`);
+        args.push(outFile);
+      }
+
+      await ff.exec(args);
+      const data = await ff.readFile(outFile);
+      await ff.deleteFile(inFile).catch(() => {});
+      await ff.deleteFile(outFile).catch(() => {});
+
+      if (outUrl) URL.revokeObjectURL(outUrl);
+      outBlob = new Blob([data.buffer], { type: mode === "gif" ? "image/gif" : "video/mp4" });
+      outUrl = URL.createObjectURL(outBlob);
+
+      $("#v-out-size").textContent = `${fmtBytes(srcFile.size)} → ${fmtBytes(outBlob.size)}`;
+      $("#v-out-vid").hidden = mode === "gif";
+      $("#v-out-gif").hidden = mode !== "gif";
+      if (mode === "gif") $("#v-out-gif").src = outUrl;
+      else $("#v-out-vid").src = outUrl;
+
+      $("#v-prog").style.width = "100%";
+      $("#v-result").hidden = false;
+      toast("Vidéo prête !");
+    } catch (err) {
+      console.error(err);
+      $("#v-log").hidden = false;
+      $("#v-log").textContent = `Erreur : ${err.message || err}`;
+      toast("Échec de l'encodage");
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  $("#v-download").addEventListener("click", () => {
+    if (outBlob) downloadBlob(outBlob, outName);
+  });
+</script>
+</body>
+</html>

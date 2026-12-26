@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Testeur micro &amp; webcam — Daily Tools</title>
+  <meta name="description" content="Vérifier son micro (VU-mètre + replay 3 s), sa webcam et son clavier avant une visio ou un entretien, 100 % localement." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wdth,wght@12..96,75..100,600..800&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <script>(function(){try{var th=localStorage.getItem("theme");if(th==="dark"||th==="light")document.documentElement.dataset.theme=th;}catch(e){}})();</script>
+  <link rel="stylesheet" href="../shared.css" />
+  <style>
+    .cam-wrap {
+      aspect-ratio: 16 / 9; background: #0e1015; border-radius: var(--r-sm);
+      overflow: hidden; display: grid; place-items: center; border: 1px solid var(--line);
+    }
+    .cam-wrap video { width: 100%; height: 100%; object-fit: cover; }
+    .cam-wrap video.is-mirror { transform: scaleX(-1); }
+    .vu-track {
+      height: 18px; border-radius: 999px; background: var(--surface-2);
+      border: 1px solid var(--line); overflow: hidden;
+    }
+    .vu-bar {
+      height: 100%; width: 0%; border-radius: 999px;
+      background: linear-gradient(90deg, var(--ok) 0%, #eab308 75%, var(--err) 100%);
+      transition: width 50ms linear;
+    }
+    .key-hist { display: flex; flex-wrap: wrap; gap: 6px; min-height: 34px; }
+    .key-cap {
+      font-family: var(--font-mono); font-size: 13px; font-weight: 600;
+      padding: 4px 10px; border-radius: 8px; background: var(--surface-2);
+      border: 1px solid var(--line); box-shadow: 0 2px 0 var(--line);
+    }
+  </style>
+</head>
+<body>
+<main class="tool-main">
+  <section class="tool-head">
+    <h1>Testeur micro &amp; webcam</h1>
+    <p>Vérifie ta caméra, ton niveau micro et écoute-toi sur un extrait de 3 secondes avant un entretien ou une visio. Rien n'est envoyé ni stocké.</p>
+  </section>
+
+  <div class="grid-2">
+    <!-- WEBCAM -->
+    <section class="panel">
+      <div class="panel-title">
+        <span>Webcam</span>
+        <span class="tag" id="cam-res">Arrêtée</span>
+      </div>
+      <div class="cam-wrap">
+        <span class="muted" id="cam-off">Caméra éteinte</span>
+        <video id="cam-video" class="is-mirror" autoplay playsinline muted hidden></video>
+      </div>
+      <div class="field">
+        <label for="cam-sel">Caméra</label>
+        <select id="cam-sel" class="input"><option value="">Par défaut</option></select>
+      </div>
+      <div class="row-between">
+        <div class="row">
+          <button type="button" class="btn btn-primary" id="cam-start">Activer la caméra</button>
+          <button type="button" class="btn" id="cam-stop" disabled>Arrêter</button>
+        </div>
+        <label class="check"><input type="checkbox" id="cam-mirror" checked /> Miroir</label>
+      </div>
+    </section>
+
+    <!-- MICRO -->
+    <section class="panel">
+      <div class="panel-title">
+        <span>Micro &amp; replay 3 s</span>
+        <span class="tag" id="mic-state">Arrêté</span>
+      </div>
+      <div class="field">
+        <label for="mic-sel">Microphone</label>
+        <select id="mic-sel" class="input"><option value="">Par défaut</option></select>
+      </div>
+      <div class="stack">
+        <div class="row-between">
+          <span class="muted">Niveau d'entrée</span>
+          <span class="mono" id="mic-db" style="font-size:13px">—</span>
+        </div>
+        <div class="vu-track"><div class="vu-bar" id="vu-bar"></div></div>
+      </div>
+      <div class="row">
+        <button type="button" class="btn btn-primary" id="mic-start">Activer le micro</button>
+        <button type="button" class="btn" id="mic-rec" disabled>● Enregistrer 3 s &amp; écouter</button>
+        <button type="button" class="btn" id="mic-stop" disabled>Arrêter</button>
+      </div>
+      <audio id="mic-replay" controls style="width:100%" hidden></audio>
+      <p class="muted" id="mic-hint">Active le micro puis clique sur « Enregistrer 3 s » pour entendre exactement ce que reçoit ton interlocuteur.</p>
+    </section>
+  </div>
+
+  <!-- KEYBOARD TESTER -->
+  <section class="panel">
+    <div class="row-between">
+      <h2 class="panel-title">Testeur clavier <span class="muted" style="font-size:13px">(appuie sur n'importe quelle touche)</span></h2>
+      <button type="button" class="btn btn-sm" id="key-clear">Effacer</button>
+    </div>
+    <div class="row">
+      <span class="tag" id="key-last">Aucune touche pressée</span>
+    </div>
+    <div class="key-hist" id="key-hist"></div>
+  </section>
+</main>
+
+<script type="module">
+  import { initToolPage, toast, $, esc } from "../shared.js";
+  initToolPage({ title: "Micro & Webcam" });
+
+  let camStream = null;
+  let micStream = null;
+  let audioCtx = null;
+  let rafId = null;
+  let replayUrl = null;
+
+  async function refreshDevices() {
+    if (!navigator.mediaDevices?.enumerateDevices) return;
+    const devs = await navigator.mediaDevices.enumerateDevices();
+    const cams = devs.filter((d) => d.kind === "videoinput");
+    const mics = devs.filter((d) => d.kind === "audioinput");
+    const fill = (sel, list, label) => {
+      const cur = sel.value;
+      sel.innerHTML = `<option value="">Par défaut</option>` + list.map((d, i) => `<option value="${esc(d.deviceId)}">${esc(d.label || `${label} ${i + 1}`)}</option>`).join("");
+      if ([...sel.options].some((o) => o.value === cur)) sel.value = cur;
+    };
+    fill($("#cam-sel"), cams, "Caméra");
+    fill($("#mic-sel"), mics, "Micro");
+  }
+
+  function stopCam() {
+    camStream?.getTracks().forEach((t) => t.stop());
+    camStream = null;
+    $("#cam-video").hidden = true;
+    $("#cam-video").srcObject = null;
+    $("#cam-off").hidden = false;
+    $("#cam-res").textContent = "Arrêtée";
+    $("#cam-res").className = "tag";
+    $("#cam-stop").disabled = true;
+  }
+
+  async function startCam() {
+    stopCam();
+    try {
+      const deviceId = $("#cam-sel").value;
+      camStream = await navigator.mediaDevices.getUserMedia({ video: deviceId ? { deviceId: { exact: deviceId } } : true });
+      const v = $("#cam-video");
+      v.srcObject = camStream;
+      v.hidden = false;
+      $("#cam-off").hidden = true;
+      $("#cam-stop").disabled = false;
+      v.onloadedmetadata = () => {
+        $("#cam-res").textContent = `${v.videoWidth}×${v.videoHeight}`;
+        $("#cam-res").className = "tag is-ok";
+      };
+      await refreshDevices();
+    } catch {
+      toast("Accès caméra refusé ou indisponible");
+    }
+  }
+
+  $("#cam-start").addEventListener("click", startCam);
+  $("#cam-stop").addEventListener("click", stopCam);
+  $("#cam-sel").addEventListener("change", () => { if (camStream) startCam(); });
+  $("#cam-mirror").addEventListener("change", (e) => $("#cam-video").classList.toggle("is-mirror", e.target.checked));
+
+  function stopMic() {
+    cancelAnimationFrame(rafId);
+    micStream?.getTracks().forEach((t) => t.stop());
+    micStream = null;
+    audioCtx?.close().catch(() => {});
+    audioCtx = null;
+    $("#vu-bar").style.width = "0%";
+    $("#mic-db").textContent = "—";
+    $("#mic-state").textContent = "Arrêté";
+    $("#mic-state").className = "tag";
+    $("#mic-rec").disabled = true;
+    $("#mic-stop").disabled = true;
+  }
+
+  async function startMic() {
+    stopMic();
+    try {
+      const deviceId = $("#mic-sel").value;
+      micStream = await navigator.mediaDevices.getUserMedia({ audio: deviceId ? { deviceId: { exact: deviceId } } : true });
+      audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      const src = audioCtx.createMediaStreamSource(micStream);
+      const analyser = audioCtx.createAnalyser();
+      analyser.fftSize = 1024;
+      src.connect(analyser);
+      const buf = new Float32Array(analyser.fftSize);
+
+      $("#mic-state").textContent = "Actif";
+      $("#mic-state").className = "tag is-ok";
+      $("#mic-rec").disabled = false;
+      $("#mic-stop").disabled = false;
+      await refreshDevices();
+
+      const loop = () => {
+        if (!micStream) return;
+        analyser.getFloatTimeDomainData(buf);
+        let sum = 0;
+        for (let i = 0; i < buf.length; i++) sum += buf[i] * buf[i];
+        const rms = Math.sqrt(sum / buf.length);
+        const db = rms > 1e-5 ? 20 * Math.log10(rms) : -60;
+        const pct = Math.max(0, Math.min(100, ((db + 55) / 55) * 100));
+        $("#vu-bar").style.width = `${pct.toFixed(0)}%`;
+        $("#mic-db").textContent = `${db.toFixed(0)} dB`;
+        rafId = requestAnimationFrame(loop);
+      };
+      loop();
+    } catch {
+      toast("Accès micro refusé ou indisponible");
+    }
+  }
+
+  $("#mic-start").addEventListener("click", startMic);
+  $("#mic-stop").addEventListener("click", stopMic);
+  $("#mic-sel").addEventListener("change", () => { if (micStream) startMic(); });
+
+  $("#mic-rec").addEventListener("click", () => {
+    if (!micStream || typeof MediaRecorder === "undefined") {
+      toast("MediaRecorder indisponible dans ce navigateur");
+      return;
+    }
+    const btn = $("#mic-rec");
+    btn.disabled = true;
+    const chunks = [];
+    const rec = new MediaRecorder(micStream);
+    rec.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
+    rec.onstop = () => {
+      if (replayUrl) URL.revokeObjectURL(replayUrl);
+      replayUrl = URL.createObjectURL(new Blob(chunks, { type: rec.mimeType || "audio/webm" }));
+      const a = $("#mic-replay");
+      a.src = replayUrl;
+      a.hidden = false;
+      a.play().catch(() => {});
+      btn.textContent = "● Enregistrer 3 s & écouter";
+      btn.disabled = !micStream;
+      toast("Lecture de l'enregistrement !");
+    };
+    rec.start();
+    let left = 3;
+    btn.textContent = `● Parle… (${left} s)`;
+    const iv = setInterval(() => {
+      left--;
+      if (left > 0) btn.textContent = `● Parle… (${left} s)`;
+      else { clearInterval(iv); if (rec.state === "recording") rec.stop(); }
+    }, 1000);
+  });
+
+  // Keyboard tester
+  const hist = [];
+  window.addEventListener("keydown", (e) => {
+    if (e.target.matches("input, select, textarea")) return;
+    $("#key-last").textContent = `key: "${e.key}" · code: ${e.code}`;
+    hist.unshift(e.key === " " ? "Space" : e.key);
+    if (hist.length > 24) hist.pop();
+    $("#key-hist").innerHTML = hist.map((k) => `<span class="key-cap">${esc(k)}</span>`).join("");
+  });
+  $("#key-clear").addEventListener("click", () => {
+    hist.length = 0;
+    $("#key-hist").innerHTML = "";
+    $("#key-last").textContent = "Aucune touche pressée";
+  });
+
+  window.addEventListener("beforeunload", () => { stopCam(); stopMic(); });
+  refreshDevices();
+</script>
+</body>
+</html>
