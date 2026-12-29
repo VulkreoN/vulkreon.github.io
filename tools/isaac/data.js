@@ -182,30 +182,31 @@ export const STAT_GROUPS = [
 ];
 
 export const DONATION_MILESTONES = [
-  { coins: 10,  reward: "Blue Map" },
-  { coins: 20,  reward: "Store Upgrade Lv.1" },
-  { coins: 50,  reward: "There's Options" },
-  { coins: 100, reward: "Store Upgrade Lv.2" },
-  { coins: 150, reward: "Black Candle" },
-  { coins: 200, reward: "Store Upgrade Lv.3" },
-  { coins: 400, reward: "Red Candle" },
-  { coins: 600, reward: "Store Upgrade Lv.4" },
-  { coins: 900, reward: "Blue Candle" },
-  { coins: 999, reward: "Stop Watch (1000 explose la machine !)" },
+  { coins: 10,  achId: 134, reward: "Blue Map" },
+  { coins: 20,  achId: 151, reward: "Store Upgrade Lv.1" },
+  { coins: 50,  achId: 135, reward: "There's Options" },
+  { coins: 100, achId: 152, reward: "Store Upgrade Lv.2" },
+  { coins: 150, achId: 136, reward: "Black Candle" },
+  { coins: 200, achId: 153, reward: "Store Upgrade Lv.3" },
+  { coins: 400, achId: 137, reward: "Red Candle" },
+  { coins: 600, achId: 154, reward: "Store Upgrade Lv.4" },
+  { coins: 900, achId: 59,  reward: "Blue Candle" },
+  { coins: 999, achId: 138, reward: "Stop Watch (1000 explose !)" },
 ];
 
 export const GREED_MILESTONES = [
-  { coins: 2,   reward: "Lucky Pennies" },
-  { coins: 14,  reward: "Special Hanging Shopkeepers" },
-  { coins: 33,  reward: "Wooden Nickel" },
-  { coins: 68,  reward: "Cain + Paper Clip" },
-  { coins: 111, reward: "Everything Is Terrible 2!!!" },
-  { coins: 234, reward: "Special Shopkeepers" },
-  { coins: 439, reward: "Eve + Razor Blade" },
-  { coins: 500, reward: "Greedier Mode" },
-  { coins: 666, reward: "Store Key" },
-  { coins: 879, reward: "The Lost + Holy Mantle" },
-  { coins: 999, reward: "Generosity (1000 = Keeper !)" },
+  { coins: 1,    achId: 242, reward: "Lucky Pennies" },
+  { coins: 10,   achId: 243, reward: "Special Hanging Shopkeepers" },
+  { coins: 30,   achId: 244, reward: "Wooden Nickel" },
+  { coins: 68,   achId: 245, reward: "Cain + Paper Clip" },
+  { coins: 111,  achId: 246, reward: "Everything Is Terrible 2!!!" },
+  { coins: 234,  achId: 247, reward: "Special Shopkeepers" },
+  { coins: 439,  achId: 248, reward: "Eve + Razor Blade" },
+  { coins: 500,  achId: 341, reward: "Greedier Mode" },
+  { coins: 666,  achId: 249, reward: "Store Key" },
+  { coins: 879,  achId: 250, reward: "The Lost + Holy Mantle" },
+  { coins: 999,  achId: 275, reward: "Generosity" },
+  { coins: 1000, achId: 251, reward: "Keeper (1000 explose !)" },
 ];
 
 export const MINIBOSSES = [
@@ -298,7 +299,7 @@ export const CHAR_UPGRADES = [
     desc: "The Lost commence avec Holy Mantle (bouclier par salle).",
     achId: 250,
     coherentSummary: "Secret #250 · débloque The Lost (#82) · Greed Machine ≥ 879 + paliers",
-    prereqAchs: [82, 244, 245, 246, 247, 248, 249, 341],
+    prereqAchs: [82, 242, 243, 244, 245, 246, 247, 248, 249, 341],
     prereqCounters: [[115, 879]], // Greed machine >= 879
   },
   {
@@ -318,7 +319,7 @@ export const CHAR_UPGRADES = [
     desc: "Cain commence avec le trinket Paper Clip (coffres dorés gratuits).",
     achId: 245,
     coherentSummary: "Secret #245 · débloque Cain (#2) · Greed Machine ≥ 68",
-    prereqAchs: [2, 244],
+    prereqAchs: [2, 242, 243, 244],
     prereqCounters: [[115, 68]],
   },
   {
@@ -328,7 +329,7 @@ export const CHAR_UPGRADES = [
     desc: "Eve commence avec Razor Blade (activation facile de Whore of Babylon).",
     achId: 248,
     coherentSummary: "Secret #248 · débloque Eve (#42) · Greed Machine ≥ 439",
-    prereqAchs: [42, 244, 245, 246, 247],
+    prereqAchs: [42, 242, 243, 244, 245, 246, 247],
     prereqCounters: [[115, 439]],
   },
   {
@@ -441,7 +442,7 @@ export const ROUTE_UNLOCKS = [
     desc: "Débloque le mode difficile Greedier (Ultra Greedier).",
     achId: 341,
     coherentSummary: "Secret #341 · Greed Machine ≥ 500 + paliers",
-    prereqAchs: [244, 245, 246, 247, 248],
+    prereqAchs: [242, 243, 244, 245, 246, 247, 248],
     prereqCounters: [[115, 500]],
   },
   {

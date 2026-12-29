@@ -5,7 +5,7 @@ import {
 } from "./data.js";
 import {
   parseSave, serializeSave, cloneSave, createFreshSave, convertSaveVersion,
-  applyDeadGodPreset, applyAllCharactersPreset, applyMaxMachinesPreset,
+  applyDeadGodPreset, applyAllCharactersPreset, applyMaxMachinesPreset, syncMachineMilestones,
   applySpecialUnlock, applyCharacterUnlock, applyAllRoutesPreset,
   applyMarkWithCoherence, getMarkPathNames, applyCutsceneWithCoherence, applyBossEncounterWithCoherence,
   getMarkCounterIndex, decodeMark, bestiaryKey, decodeBestiaryKey,
@@ -455,6 +455,13 @@ function renderOverview() {
       <div class="filter-chips">
         ${m.chunks.get(1).values[637] ? `<span class="stamp-tag is-gold">${spriteImg(achievementSpriteRel(637), "Dead God", "sprite sprite-mini", true)} DEAD GOD!</span>` : ""}
         ${m.isRepPlus ? `<span class="stamp-tag is-online">${UI_ICONS.globe} ${esc(t("ovOnlineMarks", { n: s.marksOnline }))}</span>` : ""}
+        <div class="brush-group" title="${esc(t("piCoherentTip"))}">
+          <span style="font-size:12px;font-weight:700;color:var(--ink-2)">${esc(t("ovCoherentLabel"))}</span>
+          <div class="seg-switch" style="width:auto" role="group" aria-label="${esc(t("ulModeAria"))}">
+            <button type="button" class="seg-btn ${state.coherentUnlocks ? "is-active" : ""}" aria-pressed="${state.coherentUnlocks}" data-coherent-mode="1">${esc(t("piCoherentOn"))}</button>
+            <button type="button" class="seg-btn ${!state.coherentUnlocks ? "is-active" : ""}" aria-pressed="${!state.coherentUnlocks}" data-coherent-mode="0">${esc(t("piCoherentOff"))}</button>
+          </div>
+        </div>
       </div>
     </div>
 
@@ -737,8 +744,14 @@ function getMarkVisualState(decoded) {
   return "none";
 }
 
-function markStatusLabel(dec) {
+function markStatusLabel(dec, markId = -1) {
   if (dec.raw === 0) return t("piNotBeaten");
+  if (markId === 7) {
+    if (dec.onlineHard) return "Online Greedier";
+    if (dec.soloHard) return "Greedier Mode";
+    if (dec.onlineNormal) return "Online Greed";
+    return "Greed Mode";
+  }
   if (dec.onlineHard) return "Online Hard";
   if (dec.soloHard) return "Hard";
   if (dec.onlineNormal) return "Online Normal";
@@ -882,7 +895,7 @@ function renderPostIt() {
                       data-stamp-char="${ch.id}"
                       data-stamp-mark="${mId}"
                       data-state="${st}"
-                      title="${esc(mk.name)} (${esc(fl)}) — ${esc(markStatusLabel(dec))}">
+                      title="${esc(mk.name)} (${esc(fl)}) — ${esc(markStatusLabel(dec, mId))}">
                       ${spriteImg(markSpriteRel(mId, spMode), mk.name, "sprite sprite-mark", true)}
                       ${hasOnline ? `<span class="stamp-online-pip ${dec.onlineHard ? "is-hard" : ""}" title="${esc(t("piOnlinePipTitle"))}">O</span>` : ""}
                     </button>
@@ -907,7 +920,7 @@ function renderPostIt() {
                       data-stamp-char="${ch.id}"
                       data-stamp-mark="${mId}"
                       data-state="${st}"
-                      title="${esc(mk.name)} (${esc(fl)}) — ${esc(markStatusLabel(dec))}">
+                      title="${esc(mk.name)} (${esc(fl)}) — ${esc(markStatusLabel(dec, mId))}">
                       ${spriteImg(markSpriteRel(mId, spMode), mk.name, "sprite sprite-mark", true)}
                       ${hasOnline ? `<span class="stamp-online-pip ${dec.onlineHard ? "is-hard" : ""}" title="${esc(t("piOnlinePipTitle"))}">O</span>` : ""}
                     </button>
@@ -937,10 +950,12 @@ function renderPostIt() {
               <div class="bit-inspector-box">
                 <div class="panel-head">
                   <strong style="font-family:var(--font-isaac);font-size:22px">${esc(selMarkObj.name)}</strong>
-                  <span class="stamp-tag ${selDec.onlineHard || selDec.onlineNormal ? "is-online" : selDec.soloHard ? "is-accent" : selDec.raw > 0 ? "is-ok" : ""}">${esc(markStatusLabel(selDec))}</span>
+                  <span class="stamp-tag ${selDec.onlineHard || selDec.onlineNormal ? "is-online" : selDec.soloHard ? "is-accent" : selDec.raw > 0 ? "is-ok" : ""}">${esc(markStatusLabel(selDec, state.selectedMark))}</span>
                 </div>
                 <p style="font-size:13px;color:var(--ink-2)">
-                  ${esc(t("piMarkFloorHelp", { floor: markFloor(selMarkObj) }))}
+                  ${state.selectedMark === 7
+                    ? esc(t("piGreedFloorHelp"))
+                    : esc(t("piMarkFloorHelp", { floor: markFloor(selMarkObj) }))}
                 </p>
                 ${state.coherentUnlocks ? `
                   <div class="unlock-prereq" style="margin-top:-2px">
@@ -949,17 +964,17 @@ function renderPostIt() {
                 ` : ""}
                 <div class="bit-grid">
                   <button type="button" class="bit-toggle ${selDec.soloNormal ? "is-on" : ""}" aria-pressed="${selDec.soloNormal}" data-toggle-bit="1" data-bit-char="${ch.id}" data-bit-mark="${state.selectedMark}">
-                    <span>Solo Normal</span><span class="bit-check">${selDec.soloNormal ? UI_ICONS.check : "—"}</span>
+                    <span>${esc(state.selectedMark === 7 ? t("piModeSoloGreed") : "Solo Normal")}</span><span class="bit-check">${selDec.soloNormal ? UI_ICONS.check : "—"}</span>
                   </button>
                   <button type="button" class="bit-toggle ${selDec.soloHard ? "is-on" : ""}" aria-pressed="${selDec.soloHard}" data-toggle-bit="2" data-bit-char="${ch.id}" data-bit-mark="${state.selectedMark}">
-                    <span>Solo Hard</span><span class="bit-check">${selDec.soloHard ? UI_ICONS.check : "—"}</span>
+                    <span>${esc(state.selectedMark === 7 ? t("piModeSoloGreedier") : "Solo Hard")}</span><span class="bit-check">${selDec.soloHard ? UI_ICONS.check : "—"}</span>
                   </button>
                   ${isRepPlus ? `
                     <button type="button" class="bit-toggle is-online ${selDec.onlineNormal ? "is-on" : ""}" aria-pressed="${selDec.onlineNormal}" data-toggle-bit="4" data-bit-char="${ch.id}" data-bit-mark="${state.selectedMark}">
-                      <span>Online Normal</span><span class="bit-check">${selDec.onlineNormal ? UI_ICONS.check : "—"}</span>
+                      <span>${esc(state.selectedMark === 7 ? t("piModeOnlineGreed") : "Online Normal")}</span><span class="bit-check">${selDec.onlineNormal ? UI_ICONS.check : "—"}</span>
                     </button>
                     <button type="button" class="bit-toggle is-online ${selDec.onlineHard ? "is-on" : ""}" aria-pressed="${selDec.onlineHard}" data-toggle-bit="8" data-bit-char="${ch.id}" data-bit-mark="${state.selectedMark}">
-                      <span>Online Hard</span><span class="bit-check">${selDec.onlineHard ? UI_ICONS.check : "—"}</span>
+                      <span>${esc(state.selectedMark === 7 ? t("piModeOnlineGreedier") : "Online Hard")}</span><span class="bit-check">${selDec.onlineHard ? UI_ICONS.check : "—"}</span>
                     </button>
                   ` : ""}
                 </div>
@@ -1054,7 +1069,7 @@ function renderPostIt() {
                         data-lvl="${getMatrixLevel(dec)}"
                         data-matrix-char="${ch.id}"
                         data-matrix-mark="${mk.id}"
-                        title="${esc(ch.name)} — ${esc(mk.name)} (${esc(markStatusLabel(dec))})">
+                        title="${esc(ch.name)} — ${esc(mk.name)} (${esc(markStatusLabel(dec, mk.id))})">
                         ${spriteImg(markSpriteRel(mk.id, getMarkSpriteMode(dec)), mk.name, "sprite sprite-mark-cell")}
                       </button>
                     </td>
@@ -2156,7 +2171,7 @@ function initStaticChrome() {
     commit((m) => applyAllCharactersPreset(m), t("toastAllChars"));
   });
   $("#preset-machines").addEventListener("click", () => {
-    commit((m) => applyMaxMachinesPreset(m), t("toastMachines999"));
+    commit((m) => applyMaxMachinesPreset(m, state.coherentUnlocks), t("toastMachines999"));
   });
   $("#preset-convert").addEventListener("click", () => {
     if (!state.model) return;
@@ -2248,11 +2263,24 @@ document.addEventListener("click", (e) => {
 
   if (!state.model) return;
 
-  // Overview presets & quick counter sets
+  // Overview presets & quick counter sets (syncs Donation / Greed Machine milestones in Coherent Mode!)
   if (btn.dataset.setCounter !== undefined) {
     const idx = Number(btn.dataset.setCounter);
     const val = Number(btn.dataset.setVal);
-    commit((m) => { m.chunks.get(2).values[idx] = val >>> 0; }, t("toastCounterSet", { v: val }));
+    let msRes = null;
+    commit((m) => {
+      if (idx === 20 || idx === 115) msRes = syncMachineMilestones(m, idx, val, state.coherentUnlocks);
+      else m.chunks.get(2).values[idx] = val >>> 0;
+    });
+    if (msRes && msRes.unlockedAchs.length) {
+      showToast(t("toastMachineSync", {
+        machine: idx === 115 ? t("ovGreedMachine") : t("ovShopMachine"),
+        coins: val,
+        n: msRes.unlockedAchs.length,
+      }));
+    } else {
+      showToast(t("toastCounterSet", { v: val }));
+    }
     return;
   }
 
@@ -2714,7 +2742,18 @@ document.addEventListener("change", (e) => {
   if (el.dataset.counterRange !== undefined) {
     const idx = Number(el.dataset.counterRange);
     const val = clampU32(el.value, 1000);
-    commit((m) => { m.chunks.get(2).values[idx] = val; });
+    let msRes = null;
+    commit((m) => {
+      if (idx === 20 || idx === 115) msRes = syncMachineMilestones(m, idx, val, state.coherentUnlocks);
+      else m.chunks.get(2).values[idx] = val;
+    });
+    if (msRes && msRes.unlockedAchs.length) {
+      showToast(t("toastMachineSync", {
+        machine: idx === 115 ? t("ovGreedMachine") : t("ovShopMachine"),
+        coins: val,
+        n: msRes.unlockedAchs.length,
+      }));
+    }
     return;
   }
 
@@ -2723,7 +2762,18 @@ document.addEventListener("change", (e) => {
     const signed = el.dataset.signed === "1";
     const max = el.dataset.max ? Number(el.dataset.max) : 0xFFFFFFFF;
     const val = signed ? clampS32(el.value) : clampU32(el.value, max);
-    commit((m) => { m.chunks.get(2).values[idx] = val; });
+    let msRes = null;
+    commit((m) => {
+      if (idx === 20 || idx === 115) msRes = syncMachineMilestones(m, idx, val, state.coherentUnlocks);
+      else m.chunks.get(2).values[idx] = val;
+    });
+    if (msRes && msRes.unlockedAchs.length) {
+      showToast(t("toastMachineSync", {
+        machine: idx === 115 ? t("ovGreedMachine") : t("ovShopMachine"),
+        coins: val,
+        n: msRes.unlockedAchs.length,
+      }));
+    }
     return;
   }
 

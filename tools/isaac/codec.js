@@ -1,6 +1,9 @@
 // Lossless binary parser, serializer, checksum verifier & converter
 // for The Binding of Isaac: Repentance+ (ISAACNGSAVE10R) and Repentance (ISAACNGSAVE09R)
-import { CHARACTERS, MARKS, ACHIEVEMENTS, ITEMS, ENTITIES, UNUSED_ITEM_IDS, CHAR_UPGRADES, ROUTE_UNLOCKS } from "./data.js";
+import {
+  CHARACTERS, MARKS, ACHIEVEMENTS, ITEMS, ENTITIES, UNUSED_ITEM_IDS,
+  CHAR_UPGRADES, ROUTE_UNLOCKS, DONATION_MILESTONES, GREED_MILESTONES
+} from "./data.js";
 
 export const MAGIC_REP_PLUS = "ISAACNGSAVE10R  ";
 export const MAGIC_REP = "ISAACNGSAVE09R  ";
@@ -501,11 +504,48 @@ export function applyAllCharactersPreset(model) {
   }
 }
 
-export function applyMaxMachinesPreset(model) {
+export function applyMaxMachinesPreset(model, coherent = true) {
   const c2 = model.chunks.get(2).values;
-  c2[20] = 999;  // Shop Donation Machine (safe max before 1000 explosion)
-  c2[115] = 999; // Greed Donation Machine (safe max before 1000 jam/reset)
+  syncMachineMilestones(model, 20, 999, coherent);
+  syncMachineMilestones(model, 115, 999, coherent);
   if (c2[21] < 99) c2[21] = 99; // Eden Tokens
+}
+
+export function syncMachineMilestones(model, counterIdx, coins, coherent = true) {
+  const c1 = model.chunks.get(1).values;
+  const c2 = model.chunks.get(2).values;
+  const cleanCoins = coins >>> 0;
+  if (counterIdx < c2.length) c2[counterIdx] = cleanCoins;
+
+  const unlockedAchs = [];
+  if (!coherent) return { unlockedAchs };
+
+  if (counterIdx === 20) {
+    for (const ms of DONATION_MILESTONES) {
+      if (cleanCoins >= ms.coins && ms.achId < c1.length && !c1[ms.achId]) {
+        c1[ms.achId] = 1;
+        unlockedAchs.push(ms.achId);
+      }
+    }
+  } else if (counterIdx === 115) {
+    for (const ms of GREED_MILESTONES) {
+      if (cleanCoins >= ms.coins && ms.achId < c1.length && !c1[ms.achId]) {
+        c1[ms.achId] = 1;
+        unlockedAchs.push(ms.achId);
+      }
+    }
+    if (cleanCoins >= 1) {
+      const c3 = model.chunks.get(3).values;
+      const c6 = model.chunks.get(6).values;
+      const c8 = model.chunks.get(8).values;
+      for (let st = 1; st <= 7 && st < c3.length; st++) if (c3[st] < 1) c3[st] = 1;
+      if (62 < c6.length) c6[62] = 1; // Ultra Greed
+      if (21 < c8.length && c8[21] < 1) c8[21] = 1; // Ending 18 (Ultra Greed)
+      ensureBestiaryKill(model, 406, 0);
+    }
+  }
+
+  return { unlockedAchs };
 }
 
 export function applySpecialUnlock(model, def, enabled, coherent = true) {
@@ -529,7 +569,13 @@ export function applySpecialUnlock(model, def, enabled, coherent = true) {
     if (chId < c7.length) c7[chId] = 1;
   }
   for (const [counterIdx, minVal] of def.prereqCounters || []) {
-    if (counterIdx < c2.length && c2[counterIdx] < minVal) c2[counterIdx] = minVal;
+    if (counterIdx < c2.length && c2[counterIdx] < minVal) {
+      if (counterIdx === 20 || counterIdx === 115) {
+        syncMachineMilestones(model, counterIdx, minVal, true);
+      } else {
+        c2[counterIdx] = minVal;
+      }
+    }
   }
 }
 
@@ -552,8 +598,8 @@ export function applyCharacterUnlock(model, charId, enabled, coherent = true) {
     const idx = getMarkCounterIndex(7, 7);
     if (c2[idx] === 0) applyMarkWithCoherence(model, 7, 7, 1, true);
   } else if (charId === 12) { // Keeper
-    for (const aid of [244, 245, 246, 247, 248, 249, 250, 341]) c1[aid] = 1;
-    if (c2[115] < 999) c2[115] = 999;
+    syncMachineMilestones(model, 115, Math.max(c2[115] || 0, 999), true);
+    if (251 < c1.length) c1[251] = 1;
   } else if (charId === 13) { // Apollyon
     if (c2[26] < 1) c2[26] = 1;
   } else if (charId === 15) { // Bethany
@@ -690,7 +736,8 @@ function ensureMomFootProgress(model) {
 
 function syncSingleBossMarkWorld(model, markId, isHard) {
   const info = MARK_BOSS_DATA[markId];
-  if (!info) return;
+  const unlockedAchs = [];
+  if (!info) return unlockedAchs;
   const c1 = model.chunks.get(1).values;
   const c2 = model.chunks.get(2).values;
   const c3 = model.chunks.get(3).values;
@@ -698,6 +745,13 @@ function syncSingleBossMarkWorld(model, markId, isHard) {
   const c8 = model.chunks.get(8).values;
 
   if (info.needsMom) ensureMomFootProgress(model);
+
+  // Greedier Mode requires Greed Machine >= 500 coins (+ all prior Greed Machine unlocks!)
+  if (markId === 7 && isHard) {
+    const targetCoins = Math.max(c2[115] || 0, 500);
+    const ms = syncMachineMilestones(model, 115, targetCoins, true);
+    for (const aid of ms.unlockedAchs) unlockedAchs.push(aid);
+  }
 
   for (const aid of info.routeAchs) if (aid < c1.length) c1[aid] = 1;
   if (isHard && info.hardRouteAchs) {
@@ -724,6 +778,8 @@ function syncSingleBossMarkWorld(model, markId, isHard) {
   if (isHard && info.hardBestiary) {
     for (const [eid, v] of info.hardBestiary) ensureBestiaryKill(model, eid, v);
   }
+
+  return unlockedAchs;
 }
 
 // Returns ordered prerequisite mark IDs on charId's Post-It before markId
@@ -762,6 +818,11 @@ export function getMarkPrerequisiteMarks(model, charId, markId, requiredBits = 1
 export function getMarkPathNames(model, charId, markId, requiredBits = 1) {
   const info = MARK_BOSS_DATA[markId];
   if (!info) return [];
+  if (markId === 7) {
+    return (requiredBits & (2 | 8))
+      ? ["Greed Machine (500)", "Ultra Greedier"]
+      : ["Greed Mode (Ultra Greed)"];
+  }
   const prereqs = getMarkPrerequisiteMarks(model, charId, markId, requiredBits);
   const names = [];
   if (info.needsMom) names.push("Mom");
@@ -776,7 +837,20 @@ export function applyMarkWithCoherence(model, charId, markId, nextVal, coherent 
   const c2 = model.chunks.get(2).values;
   const idx = getMarkCounterIndex(charId, markId);
   const prevVal = c2[idx] || 0;
-  const cleanNext = nextVal >>> 0;
+  let cleanNext = nextVal >>> 0;
+
+  // In Coherent Mode on Rep+, keep mark bitmasks aligned with real in-game states [0, 1, 3, 5, 15]
+  if (coherent && model.isRepPlus) {
+    const added = cleanNext & ~prevVal;
+    const removed = prevVal & ~cleanNext;
+    if (added & 8) cleanNext |= (1 | 2 | 4 | 8);       // Online Hard/Greedier implies all lower modes
+    else if (added & 4) cleanNext |= (1 | 4);          // Online Normal/Greed implies Solo Normal/Greed
+    else if (added & 2) cleanNext |= (1 | 2);          // Solo Hard/Greedier implies Solo Normal/Greed
+    if (removed & 1) cleanNext = 0;                    // Clearing Solo Normal/Greed clears Hard & Online
+    else if (removed & 2) cleanNext &= ~8;             // Clearing Solo Hard/Greedier clears Online Hard/Greedier
+    else if (removed & 4) cleanNext &= ~8;             // Clearing Online Normal/Greed clears Online Hard/Greedier
+  }
+
   c2[idx] = cleanNext;
 
   const result = { pathNames: [], addedMarks: [], clearedMarks: [], unlockedAchs: [] };
@@ -807,11 +881,12 @@ export function applyMarkWithCoherence(model, charId, markId, nextVal, coherent 
       }
     }
 
-    // Sync world progression (route unlocks, kill counters, stages, bosses, cutscenes, bestiary)
+    // Sync world progression (route unlocks, Greed Machine >= 500 for Greedier, kill counters, stages, bosses, cutscenes, bestiary)
     for (const m of [...prereqs, markId]) {
       const mVal = c2[getMarkCounterIndex(charId, m)] || 0;
       const mHard = Boolean(mVal & (2 | 8)) || (m === markId && isHard);
-      syncSingleBossMarkWorld(model, m, mHard);
+      const extraAchs = syncSingleBossMarkWorld(model, m, mHard);
+      for (const aid of extraAchs) if (!result.unlockedAchs.includes(aid)) result.unlockedAchs.push(aid);
     }
     // Mega Satan also needs Polaroid (Chest) or Negative (Dark Room) matching chosen branch
     if (markId === 6) {
@@ -828,11 +903,11 @@ export function applyMarkWithCoherence(model, charId, markId, nextVal, coherent 
       });
       if (ok) {
         c1[rule.achId] = 1;
-        result.unlockedAchs.push(rule.achId);
+        if (!result.unlockedAchs.includes(rule.achId)) result.unlockedAchs.push(rule.achId);
       }
     }
 
-    result.pathNames = getMarkPathNames(model, charId, markId, addedBits);
+    result.pathNames = getMarkPathNames(model, charId, markId, cleanNext);
   }
 
   // 2. Downward cascade when clearing / downgrading bits so no child mark outranks its parent
