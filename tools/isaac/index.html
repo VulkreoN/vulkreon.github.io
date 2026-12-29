@@ -20,7 +20,7 @@
       } catch (e) {}
     })();
   </script>
-  <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="styles.css?v=3" />
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='4' fill='%23231A15'/><rect x='2' y='2' width='28' height='28' rx='2' fill='none' stroke='%23E8DAC0' stroke-width='2'/><path d='M16 24.5C16 24.5 7.5 19.3 7.5 12.8C7.5 9.8 9.8 7.8 12.4 7.8C14 7.8 15.3 8.7 16 9.9C16.7 8.7 18 7.8 19.6 7.8C22.2 7.8 24.5 9.8 24.5 12.8C24.5 19.3 16 24.5 16 24.5Z' fill='%23C9322B'/></svg>" />
 </head>
 <body>
@@ -41,12 +41,13 @@
       <div class="topbar-actions">
         <div class="save-status-bar" id="save-status-bar" hidden>
           <span class="save-status-name" id="top-filename">rep+persistentgamedata1.dat</span>
-          <span class="stamp-tag is-online" id="top-version">REP+ 10R</span>
-          <span class="stamp-tag is-ok tnum" id="top-crc">CRC OK</span>
-          <span class="stamp-tag is-gold tnum" id="top-diffs" hidden>0</span>
+          <span class="stamp-tag is-online" id="top-version">REPENTANCE+</span>
+          <span class="stamp-tag is-ok tnum" id="top-crc">Valid save</span>
+          <button type="button" class="stamp-tag stamp-tag-btn is-gold tnum" id="top-diffs" hidden>Edited</button>
         </div>
 
         <div id="editor-controls" class="topbar-actions" hidden>
+          <button type="button" class="btn btn-sm btn-beam" id="btn-quick-search"></button>
           <button type="button" class="btn btn-sm btn-beam" id="btn-undo" disabled></button>
           <button type="button" class="btn btn-sm btn-beam" id="btn-redo" disabled></button>
           <button type="button" class="btn btn-sm btn-beam" id="btn-open-another" data-i18n="openOther">Open…</button>
@@ -72,78 +73,80 @@
     <input type="file" id="file-input-global" accept=".dat,.json" hidden />
 
     <!-- ============ LANDING / SELECT FILE SCREEN ============ -->
-    <section class="landing" id="landing-view">
-      <div class="paper-sheet landing-main">
-        <div class="landing-banner">
-          <div class="landing-title-row">
-            <img src="https://cdn.jsdelivr.net/gh/Demorck/Isaac-save-manager@main/assets/gfx/characters/Isaac.png" alt="" width="44" height="44" class="sprite sprite-hero-isaac" aria-hidden="true" />
-            <div class="landing-headings">
-              <h1 data-i18n="landingTitle">THE BINDING OF ISAAC</h1>
-              <div class="landing-subtitle" data-i18n="landingSub">REPENTANCE+ SAVE FILE EDITOR</div>
-            </div>
-            <img src="https://cdn.jsdelivr.net/gh/Demorck/Isaac-save-manager@main/assets/gfx/achievements/637.png" alt="" width="44" height="44" class="sprite sprite-hero-seal" aria-hidden="true" />
-          </div>
-          <p class="landing-lead" data-i18n="landingLead"></p>
-        </div>
+    <section class="landing-desk" id="landing-view">
+      <div class="select-file-head">
+        <h1 class="select-file-brand">
+          <img
+            src="repentance-plus-logo.png"
+            alt="The Binding of Isaac: Repentance+"
+            width="696"
+            height="381"
+            class="official-rep-logo"
+          />
+        </h1>
+        <div class="select-file-sub" data-i18n="landingSub">SAVE FILE EDITOR</div>
+      </div>
 
-        <div class="dropzone" id="dropzone" tabindex="0" role="button">
-          <input type="file" id="file-input-landing" accept=".dat,.json" />
-          <div class="dropzone-icon" id="dropzone-icon"></div>
-          <strong data-i18n="dropHeading">DROP YOUR SAVE FILE HERE</strong>
-          <span class="dropzone-sub" data-i18n="dropSub"></span>
-          <span class="dropzone-hint" data-i18n="dropClickHint"></span>
-        </div>
-
-        <div class="alert-box is-err" id="load-error" hidden></div>
-
-        <div class="starter-section">
-          <div class="section-divider"><span data-i18n="orStartSheet">OR START FROM A FRESH SHEET</span></div>
-          <div class="file-sheets-grid">
-            <button type="button" class="file-sheet-card is-gold" id="btn-start-deadgod">
-              <img src="https://cdn.jsdelivr.net/gh/Demorck/Isaac-save-manager@main/assets/gfx/achievements/637.png" alt="" width="40" height="40" class="sprite" aria-hidden="true" />
-              <span class="file-sheet-copy">
-                <strong data-i18n="sheetDeadGodTitle">DEAD GOD!</strong>
-                <span data-i18n="sheetDeadGodSub"></span>
-              </span>
-            </button>
-            <button type="button" class="file-sheet-card" id="btn-start-fresh-repplus">
-              <img src="https://cdn.jsdelivr.net/gh/Demorck/Isaac-save-manager@main/assets/gfx/characters/Isaac.png" alt="" width="40" height="40" class="sprite" aria-hidden="true" />
-              <span class="file-sheet-copy">
-                <strong data-i18n="sheetFreshRepPlusTitle">NEW FILE (REP+)</strong>
-                <span data-i18n="sheetFreshRepPlusSub"></span>
-              </span>
-            </button>
-            <button type="button" class="file-sheet-card" id="btn-start-fresh-rep">
-              <img src="https://cdn.jsdelivr.net/gh/Demorck/Isaac-save-manager@main/assets/gfx/items/collectibles/105.png" alt="" width="40" height="40" class="sprite" aria-hidden="true" />
-              <span class="file-sheet-copy">
-                <strong data-i18n="sheetFreshRepTitle">NEW FILE (REP 09R)</strong>
-                <span data-i18n="sheetFreshRepSub"></span>
-              </span>
-            </button>
-          </div>
-        </div>
-
-        <div class="landing-postit-showcase">
-          <div class="mini-postit-deco" id="landing-mini-postit" aria-hidden="true"></div>
-          <div class="showcase-copy">
-            <strong data-i18n="losslessTitle">Lossless binary parser</strong>
-            <p data-i18n="losslessDesc"></p>
+      <div class="drop-sheet" id="dropzone" tabindex="0" role="button">
+        <input type="file" id="file-input-landing" accept=".dat,.json" hidden />
+        <div class="drop-sheet-postit" id="landing-mini-postit" aria-hidden="true"></div>
+        <div class="drop-sheet-inner">
+          <img src="https://cdn.jsdelivr.net/gh/Demorck/Isaac-save-manager@main/assets/gfx/characters/Isaac.png" alt="" width="56" height="56" class="sprite sprite-drop-isaac" aria-hidden="true" />
+          <div class="drop-sheet-copy">
+            <strong data-i18n="dropHeading">DROP YOUR SAVE FILE HERE</strong>
+            <span class="dropzone-sub" data-i18n="dropSub"></span>
+            <span class="dropzone-hint" data-i18n="dropClickHint"></span>
           </div>
         </div>
       </div>
 
-      <aside class="landing-aside">
-        <div class="paper-sheet aside-sheet">
-          <div class="panel-head">
-            <h2 class="panel-title" id="paths-title" data-i18n="pathsTitle">WHERE IS MY SAVE FILE?</h2>
-          </div>
+      <div class="alert-box is-err" id="load-error" hidden></div>
+
+      <div class="save-slots-row" id="save-slots-row" role="group">
+        <button type="button" class="polaroid-slot is-slot-1 is-gold" id="btn-start-deadgod">
+          <span class="polaroid-well">
+            <img src="https://cdn.jsdelivr.net/gh/Demorck/Isaac-save-manager@main/assets/gfx/achievements/637.png" alt="" width="56" height="56" class="sprite sprite-polaroid" aria-hidden="true" />
+          </span>
+          <span class="polaroid-chin">
+            <strong data-i18n="sheetDeadGodTitle">DEAD GOD!</strong>
+            <span data-i18n="sheetDeadGodSub"></span>
+          </span>
+        </button>
+
+        <button type="button" class="polaroid-slot is-slot-2" id="btn-start-fresh-repplus">
+          <span class="polaroid-well">
+            <img src="https://cdn.jsdelivr.net/gh/Demorck/Isaac-save-manager@main/assets/gfx/characters/Isaac.png" alt="" width="56" height="56" class="sprite sprite-polaroid" aria-hidden="true" />
+          </span>
+          <span class="polaroid-chin">
+            <strong data-i18n="sheetFreshRepPlusTitle">REPENTANCE+</strong>
+            <span data-i18n="sheetFreshRepPlusSub"></span>
+          </span>
+        </button>
+
+        <button type="button" class="polaroid-slot is-slot-3" id="btn-start-fresh-rep">
+          <span class="polaroid-well">
+            <img src="https://cdn.jsdelivr.net/gh/Demorck/Isaac-save-manager@main/assets/gfx/items/collectibles/105.png" alt="" width="56" height="56" class="sprite sprite-polaroid" aria-hidden="true" />
+          </span>
+          <span class="polaroid-chin">
+            <strong data-i18n="sheetFreshRepTitle">REPENTANCE</strong>
+            <span data-i18n="sheetFreshRepSub"></span>
+          </span>
+        </button>
+      </div>
+
+      <details class="paths-note">
+        <summary class="paths-note-toggle">
+          <span class="paths-note-arrow" aria-hidden="true">▸</span>
+          <span data-i18n="pathsTitle">WHERE IS MY SAVE FILE?</span>
+        </summary>
+        <div class="paths-note-body">
           <div class="path-list" id="save-paths"></div>
-          <div class="alert-box is-gold">
+          <p class="paths-cloud-note">
             <strong data-i18n="steamCloudTitle">Heads up — Steam Cloud:</strong>
             <span data-i18n="steamCloudNote"></span>
-          </div>
+          </p>
         </div>
-      </aside>
+      </details>
     </section>
 
     <!-- ============ MAIN EDITOR WORKSPACE ============ -->
@@ -179,7 +182,6 @@
   </main>
 
   <footer class="site-footer">
-    <span data-i18n="footerLeft"></span>
     <span><a href="../" data-i18n="crumbTools">Daily Tools</a> · <a href="../../">Hakim Redjem</a></span>
   </footer>
 
@@ -191,8 +193,11 @@
     </div>
   </div>
 
+  <dialog class="isaac-dialog" id="diff-dialog" aria-labelledby="diff-dialog-title"></dialog>
+  <dialog class="isaac-dialog" id="qs-dialog" aria-label="Quick jump"></dialog>
+
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script type="module" src="app.js"></script>
+  <script type="module" src="app.js?v=3"></script>
 </body>
 </html>

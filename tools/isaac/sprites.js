@@ -1,6 +1,6 @@
 // In-game Isaac Repentance+ & Steam Achievement sprite URLs
 // Primary: jsDelivr global CDN; automatic fallback: GitHub raw; crisp pixel-art rendering + explicit dimensions (zero CLS).
-import { CHAR_SPRITES, MARK_SPRITES, CHALLENGE_ACH_IDS, BOSS_SPRITES } from "./data.js";
+import { CHAR_SPRITES, MARK_SPRITES, CHALLENGE_ACH_IDS, BOSS_SPRITES } from "./data.js?v=3";
 
 const CDN_PRIMARY = "https://cdn.jsdelivr.net/gh/Demorck/Isaac-save-manager@main/assets/gfx";
 const CDN_FALLBACK = "https://raw.githubusercontent.com/Demorck/Isaac-save-manager@main/assets/gfx";
@@ -20,6 +20,10 @@ const CLASS_DIMS = {
   "sprite-mark-cell": [22, 22],
   "sprite-mark-mini": [22, 22],
   "rail-sprite": [22, 22],
+  "rank-portrait": [46, 46],
+  "sprite-polaroid": [56, 56],
+  "sprite-drop-isaac": [56, 56],
+  "sprite-stuff": [38, 38],
 };
 
 function encodeRel(relPath) {

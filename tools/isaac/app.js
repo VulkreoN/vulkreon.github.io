@@ -1,28 +1,30 @@
 import {
   CHARACTERS, MARKS, POSTIT_ORDER, STAT_GROUPS, DONATION_MILESTONES, GREED_MILESTONES,
-  MINIBOSSES, LEVELS, CUTSCENES, STAGE_IDS, UNUSED_ITEM_IDS, ACHIEVEMENTS, ITEMS, CHALLENGES,
-  ENTITIES, BOSSES, SPECIAL_SEEDS, CHAR_UPGRADES, ROUTE_UNLOCKS
-} from "./data.js";
+  MINIBOSSES, LEVELS, CUTSCENES, STAGE_IDS, UNUSED_ITEM_IDS, ACHIEVEMENTS, ITEMS, ITEM_UNLOCK_ACH,
+  CHALLENGES, ENTITIES, BOSSES, SPECIAL_SEEDS, CHAR_UPGRADES, ROUTE_UNLOCKS
+} from "./data.js?v=3";
 import {
   parseSave, serializeSave, cloneSave, createFreshSave, convertSaveVersion,
   applyDeadGodPreset, applyAllCharactersPreset, applyMaxMachinesPreset, syncMachineMilestones,
   applySpecialUnlock, applyCharacterUnlock, applyAllRoutesPreset,
-  applyMarkWithCoherence, getMarkPathNames, applyCutsceneWithCoherence, applyBossEncounterWithCoherence,
+  applyMarkWithCoherence, getMarkPathNames, getMarkRewardsForChar,
+  applyCutsceneWithCoherence, applyBossEncounterWithCoherence, applyChallengeWithCoherence,
+  getSaveRank, computeHumanDiff,
   getMarkCounterIndex, decodeMark, bestiaryKey, decodeBestiaryKey,
   countByteDiffs, hex32, exportSaveSnapshot, importSaveSnapshot
-} from "./codec.js";
-import { UI_ICONS } from "./icons.js";
+} from "./codec.js?v=3";
+import { UI_ICONS } from "./icons.js?v=3";
 import {
   spriteImg, achievementSpriteRel, itemSpriteRel, characterSpriteRel,
   markSpriteRel, challengeSpriteRel, entitySpriteRel, bossSpriteRel,
   minibossSpriteRel, installSpriteFallback
-} from "./sprites.js";
+} from "./sprites.js?v=3";
 import {
   getLang, setLang, t, fmtBytes,
   statGroupTitle, statLabel, donationReward, greedReward,
   levelLabel, cutsceneLabel, stageIdLabel, upgradeText, routeText,
   markFloor, chunkLabel, getSavePaths
-} from "./i18n.js";
+} from "./i18n.js?v=3";
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -32,6 +34,7 @@ const esc = (s) =>
 // ---------- Application State ----------
 const state = {
   model: null,
+  originalModel: null,
   serialized: null,
   dirtySinceExport: false,
   undoStack: [],
@@ -49,12 +52,14 @@ const state = {
   brush: "cycle",            // "cycle" | "hard" | "online_hard" | "normal" | "online_normal" | "clear"
   // List filters & pagination
   achQuery: "", achStatus: "all", achDlc: "all", achPage: 1,
-  itemQuery: "", itemStatus: "all", itemDlc: "all", itemPage: 1,
+  itemQuery: "", itemStatus: "all", itemDlc: "all", itemPage: 1, itemViewMode: "grid", itemHoverId: null,
   chQuery: "", chStatus: "all",
   statQuery: "", showRawCounters: false, rawCounterQuery: "", rawNonZeroOnly: true,
   bestQuery: "", bestFilter: "all", bestSort: "id", bestPage: 1,
   bossQuery: "",
   seedQuery: "", seedFilter: "valid",
+  // Quick Jump state
+  qsQuery: "", qsIdx: 0,
 };
 
 // ---------- Helpers ----------
@@ -154,6 +159,7 @@ function redo() {
 
 function loadModel(model, announce = null) {
   state.model = model;
+  state.originalModel = cloneSave(model);
   state.dirtySinceExport = false;
   state.undoStack = [];
   state.redoStack = [];
@@ -262,7 +268,7 @@ function computeSummary(model) {
 function updateThemeButton() {
   const isBasement = document.documentElement.dataset.theme === "basement";
   const btn = $("#theme-toggle");
-  btn.innerHTML = `${isBasement ? UI_ICONS.sun : UI_ICONS.moon}<span>${esc(isBasement ? t("themePaper") : t("themeBasement"))}</span>`;
+  btn.innerHTML = isBasement ? UI_ICONS.sun : UI_ICONS.moon;
   btn.title = t("themeToggleTitle");
   btn.setAttribute("aria-label", t("themeToggleTitle"));
 }
@@ -280,6 +286,7 @@ function applyStaticTranslations() {
   $("#lang-switch").setAttribute("aria-label", t("langToggleAria"));
   $("#rail-nav").setAttribute("aria-label", t("navAria"));
   $("#dropzone").setAttribute("aria-label", t("dropzoneAria"));
+  $("#save-slots-row").setAttribute("aria-label", t("saveSlotsAria"));
   $("#export-slot").setAttribute("aria-label", t("exportSlotAria"));
 
   $$("#lang-switch .lang-btn").forEach((b) => {
@@ -291,6 +298,13 @@ function applyStaticTranslations() {
   $$("#export-slot option").forEach((opt) => {
     opt.textContent = t("slotLabel", { n: opt.value });
   });
+
+  const qsBtn = $("#btn-quick-search");
+  if (qsBtn) {
+    qsBtn.innerHTML = `${UI_ICONS.search}<span class="kbd-hint">⌘K</span>`;
+    qsBtn.title = t("qsBtnTitle");
+    qsBtn.setAttribute("aria-label", t("qsBtnTitle"));
+  }
 
   $("#btn-undo").innerHTML = `${UI_ICONS.undo}<span>${esc(t("undo"))}</span>`;
   $("#btn-undo").title = t("undoTitle");
@@ -357,6 +371,7 @@ function updateChrome() {
   if (diffs > 0) {
     diffEl.hidden = false;
     diffEl.textContent = diffs === 1 ? t("diffsOne", { n: diffs }) : t("diffsMany", { n: diffs });
+    diffEl.title = t("diffBtnTitle");
   } else {
     diffEl.hidden = true;
   }
@@ -446,6 +461,15 @@ function renderOverview() {
     { idx: 114, label: statLabel({ idx: 114, label: "Eden's Blessings (prochaine run)" }) },
   ];
 
+  const rank = getSaveRank(m);
+  const rankTitle = getLang() === "fr" ? rank.labelFr : rank.labelEn;
+  const c8 = m.chunks.get(8).values;
+  let endingsMissing = 0;
+  for (let i = 3; i <= 26 && i < c8.length; i++) if (!c8[i]) endingsMissing++;
+  const secretsMissing = s.maxAch - s.achDone;
+  const itemsMissing = s.itemsTotal - s.itemsDone;
+  const chMissing = s.chTotal - s.chDone;
+
   $("#pane-overview").innerHTML = `
     <div class="view-head">
       <div>
@@ -453,7 +477,6 @@ function renderOverview() {
         <p>${esc(t("ovSub", { ver: m.versionLabel, size: fmtBytes(state.serialized.bytes.length), chunks: m.chunks.size }))}</p>
       </div>
       <div class="filter-chips">
-        ${m.chunks.get(1).values[637] ? `<span class="stamp-tag is-gold">${spriteImg(achievementSpriteRel(637), "Dead God", "sprite sprite-mini", true)} DEAD GOD!</span>` : ""}
         ${m.isRepPlus ? `<span class="stamp-tag is-online">${UI_ICONS.globe} ${esc(t("ovOnlineMarks", { n: s.marksOnline }))}</span>` : ""}
         <div class="brush-group" title="${esc(t("piCoherentTip"))}">
           <span style="font-size:12px;font-weight:700;color:var(--ink-2)">${esc(t("ovCoherentLabel"))}</span>
@@ -462,6 +485,26 @@ function renderOverview() {
             <button type="button" class="seg-btn ${!state.coherentUnlocks ? "is-active" : ""}" aria-pressed="${!state.coherentUnlocks}" data-coherent-mode="0">${esc(t("piCoherentOff"))}</button>
           </div>
         </div>
+      </div>
+    </div>
+
+    <div class="rank-banner ${rank.isDeadGod ? "is-deadgod" : ""}">
+      <div class="rank-id">
+        ${spriteImg(rank.spriteRel, rankTitle, "sprite rank-portrait", true)}
+        <div class="rank-copy">
+          <strong class="rank-title">${esc(rankTitle)}</strong>
+          <span class="rank-sub">${esc(t("ovRankLabel"))}</span>
+        </div>
+      </div>
+      <div class="missing-chips">
+        ${rank.isDeadGod && secretsMissing === 0 && itemsMissing === 0 && chMissing === 0 && endingsMissing === 0 ? `
+          <span class="stamp-tag is-gold">${esc(t("ovDeadGodDone"))}</span>
+        ` : `
+          ${secretsMissing > 0 ? `<button type="button" class="missing-chip tnum" data-jump-missing="secrets">${esc(t("ovMissingSecrets", { n: secretsMissing }))} →</button>` : ""}
+          ${itemsMissing > 0 ? `<button type="button" class="missing-chip tnum" data-jump-missing="items">${esc(t("ovMissingItems", { n: itemsMissing }))} →</button>` : ""}
+          ${chMissing > 0 ? `<button type="button" class="missing-chip tnum" data-jump-missing="challenges">${esc(t("ovMissingChallenges", { n: chMissing }))} →</button>` : ""}
+          ${endingsMissing > 0 ? `<button type="button" class="missing-chip tnum" data-jump-missing="endings">${esc(t("ovMissingEndings", { n: endingsMissing }))} →</button>` : ""}
+        `}
       </div>
     </div>
 
@@ -980,6 +1023,48 @@ function renderPostIt() {
                 </div>
               </div>
 
+              ${(() => {
+                const { direct, capstone } = getMarkRewardsForChar(ch.id, state.selectedMark);
+                if (!direct.length && !capstone) return "";
+                const hardCount = countCharMarks(c2, ch.id).hard;
+                const renderRewardRow = (rw, condLabel) => {
+                  const unlocked = !!c1[rw.achId];
+                  return `
+                    <button type="button" class="reward-row ${unlocked ? "is-on" : ""}" data-jump-secret="${rw.achId}" title="${esc(t("piRewardInspect"))}">
+                      <span class="reward-row-l">
+                        ${spriteImg(achievementSpriteRel(rw.achId), rw.name, "sprite sprite-ach", true)}
+                        <span class="reward-meta">
+                          <span class="reward-name">${esc(rw.name)}</span>
+                          ${condLabel ? `<span class="reward-cond">${esc(condLabel)}</span>` : ""}
+                        </span>
+                      </span>
+                      <span class="stamp-tag ${unlocked ? "is-ok" : ""}">${esc(unlocked ? t("piUnlocked") : t("piLocked"))}</span>
+                    </button>
+                  `;
+                };
+                return `
+                  <div class="bit-inspector-box">
+                    <div class="panel-head">
+                      <strong style="font-size:13.5px">${esc(t("piRewardsTitle", { name: selMarkObj.name }))}</strong>
+                    </div>
+                    <div class="reward-list">
+                      ${direct.map((rw) => {
+                        let cond = "";
+                        if (rw.groupedMarks) {
+                          cond = t("piRewardGroup", { marks: rw.groupedMarks.map((id) => MARKS[id].short).join(" + ") });
+                        } else if (state.selectedMark === 7) {
+                          cond = rw.hardOnly ? t("piRewardGreedier") : t("piRewardGreed");
+                        } else if (rw.hardOnly) {
+                          cond = t("piRewardHardOnly");
+                        }
+                        return renderRewardRow(rw, cond);
+                      }).join("")}
+                      ${capstone ? renderRewardRow(capstone, t("piRewardAll12", { done: hardCount })) : ""}
+                    </div>
+                  </div>
+                `;
+              })()}
+
               <div class="stat-row">
                 <label for="char-greed-coins">${esc(t("piGreedCoinsChar", { name: ch.name }))}</label>
                 <input id="char-greed-coins" type="number" min="0" max="999999" class="input input-num" value="${greedCoins}" data-counter-input="${ch.greedIdx}" />
@@ -1235,27 +1320,118 @@ function renderAchievements() {
 }
 
 // =====================================================================
-// VIEW 4: MY STUFF / COLLECTIBLES (719)
+// VIEW 4: MY STUFF / COLLECTIBLES (719 — Found vs Unlocked-Not-Found vs Locked)
 // =====================================================================
+function getItemUnlockState(model, itemId) {
+  const c1 = model.chunks.get(1).values;
+  const c4 = model.chunks.get(4).values;
+  const seen = !!c4[itemId];
+  const achId = ITEM_UNLOCK_ACH[itemId] || null;
+  const unlocked = achId === null || !!c1[achId];
+  const ach = achId ? ACHIEVEMENTS[achId - 1] : null;
+  const kind = seen ? "seen" : (unlocked ? "unseen" : "locked");
+  return { seen, unlocked, achId, ach, kind };
+}
+
+function getItemCounts(model) {
+  let seen = 0, unseen = 0, locked = 0;
+  for (const [id] of ITEMS) {
+    const k = getItemUnlockState(model, id).kind;
+    if (k === "seen") seen++;
+    else if (k === "unseen") unseen++;
+    else locked++;
+  }
+  return { total: ITEMS.length, seen, unseen, locked };
+}
+
 function getFilteredItems() {
-  const c4 = state.model.chunks.get(4).values;
   const q = state.itemQuery.trim().toLowerCase();
   return ITEMS.filter(([id, name, desc, dlc]) => {
-    const on = !!c4[id];
-    if (state.itemStatus === "seen" && !on) return false;
-    if (state.itemStatus === "missing" && on) return false;
+    const st = getItemUnlockState(state.model, id);
+    if (state.itemStatus === "seen" && st.kind !== "seen") return false;
+    if (state.itemStatus === "unseen" && st.kind !== "unseen") return false;
+    if (state.itemStatus === "locked" && st.kind !== "locked") return false;
     if (state.itemDlc !== "all" && dlc !== state.itemDlc) return false;
     if (q) {
-      const hay = `${id} ${name} ${desc} ${dlc}`.toLowerCase();
+      const achStr = st.ach ? `#${st.achId} ${st.ach[1]} ${st.ach[3] || ""}` : "";
+      const hay = `${id} ${name} ${desc} ${dlc} ${achStr}`.toLowerCase();
       if (!hay.includes(q)) return false;
     }
     return true;
   });
 }
 
+function renderStuffHoverHtml(itemId) {
+  const it = itemId ? ITEM_BY_ID.get(itemId) : null;
+  if (!it || !state.model) {
+    return `
+      <span>${esc(t("itemGridHint"))}</span>
+      <span class="stuff-legend">
+        <span class="legend-dot is-found">${esc(t("itemLegendFound"))}</span>
+        <span class="legend-dot is-unseen">${esc(t("itemLegendUnseen"))}</span>
+        <span class="legend-dot is-locked">${esc(t("itemLegendLocked"))}</span>
+      </span>
+    `;
+  }
+  const [id, name, desc, dlc] = it;
+  const st = getItemUnlockState(state.model, id);
+  const badgeCls = st.seen ? (st.unlocked ? "is-ok" : "is-gold") : (st.unlocked ? "is-gold" : "is-accent");
+  const badgeTxt = st.seen
+    ? (st.unlocked ? t("itemStateFound") : t("itemStateFoundLocked", { id: st.achId }))
+    : (st.unlocked ? t("itemStateUnseen") : t("itemStateLocked", { id: st.achId }));
+  const cond = !st.unlocked && st.ach ? (st.ach[3] || st.ach[2] || "") : "";
+  return `
+    <span class="stuff-hover-copy">
+      <strong style="color:var(--ink)">#${id} ${esc(name)}</strong>
+      ${cond ? `<span class="stuff-hover-cond">— ${esc(cond)}</span>` : (desc ? `<span class="stuff-hover-cond">— ${esc(desc)}</span>` : "")}
+    </span>
+    <span class="filter-chips" style="flex:0 0 auto">
+      <span class="dlc-tag" data-dlc="${esc(dlc)}">${esc(dlc)}</span>
+      <span class="stamp-tag ${badgeCls}">${esc(badgeTxt)}</span>
+      ${!st.unlocked && st.achId ? `<button type="button" class="btn btn-sm" data-unlock-item-secret="${st.achId}">${esc(t("itemUnlockSecretBtn", { id: st.achId }))}</button>` : ""}
+    </span>
+  `;
+}
+
 function renderItemsListHtml() {
-  const c4 = state.model.chunks.get(4).values;
   const filtered = getFilteredItems();
+
+  if (state.itemViewMode === "grid") {
+    if (!filtered.length) {
+      return `
+        <div class="empty-state">
+          <span>${esc(t("itemEmpty"))}</span>
+          <button type="button" class="btn btn-sm" data-reset-filter="item">${esc(t("resetFilters"))}</button>
+        </div>
+      `;
+    }
+    return `
+      <div class="stuff-hover-bar" id="stuff-hover-bar">
+        ${renderStuffHoverHtml(state.itemHoverId)}
+      </div>
+      <div class="stuff-grid">
+        ${filtered.map(([id, name, desc, dlc]) => {
+          const st = getItemUnlockState(state.model, id);
+          const cls = st.seen ? "is-on" : (st.unlocked ? "is-unseen" : "is-locked");
+          const stLbl = st.seen
+            ? (st.unlocked ? t("itemStateFound") : t("itemStateFoundLocked", { id: st.achId }))
+            : (st.unlocked ? t("itemStateUnseen") : t("itemStateLocked", { id: st.achId }));
+          return `
+            <button type="button" class="stuff-tile ${cls}"
+              aria-pressed="${st.seen}"
+              aria-label="#${id} ${esc(name)} (${esc(stLbl)})"
+              data-toggle-item="${id}"
+              data-item-hover="${id}"
+              title="#${id} ${esc(name)} · ${esc(stLbl)}${desc ? ` — ${esc(desc)}` : ""} (${esc(dlc)})">
+              ${spriteImg(itemSpriteRel(id), name, "sprite sprite-stuff")}
+              ${!st.unlocked ? `<span class="stuff-lock-pip" aria-hidden="true">${UI_ICONS.lock}</span>` : ""}
+            </button>
+          `;
+        }).join("")}
+      </div>
+    `;
+  }
+
   const perPage = 108;
   const totalPages = Math.max(1, Math.ceil(filtered.length / perPage));
   state.itemPage = Math.min(state.itemPage, totalPages);
@@ -1264,19 +1440,37 @@ function renderItemsListHtml() {
   return `
     <div class="catalog-grid">
       ${slice.map(([id, name, desc, dlc]) => {
-        const on = !!c4[id];
+        const st = getItemUnlockState(state.model, id);
+        const cls = st.seen ? "is-on" : (st.unlocked ? "is-unseen" : "is-locked");
+        const badgeCls = st.seen ? (st.unlocked ? "is-ok" : "is-gold") : (st.unlocked ? "is-gold" : "is-accent");
+        const badgeTxt = st.seen
+          ? (st.unlocked ? t("itemStateFound") : t("itemStateFoundLocked", { id: st.achId }))
+          : (st.unlocked ? t("itemStateUnseen") : t("itemStateLocked", { id: st.achId }));
+        const unlockLine = !st.unlocked && st.ach ? (st.ach[3] || st.ach[2] || "") : "";
         return `
-          <button type="button" class="toggle-row ${on ? "is-on" : ""}" aria-pressed="${on}" data-toggle-item="${id}">
-            ${spriteImg(itemSpriteRel(id), name, "sprite sprite-item")}
-            <span class="row-body">
-              <span class="row-title-line">
-                <span class="row-name">${esc(name)}</span>
-                <span class="row-id">#${id}</span>
+          <div class="item-list-card ${cls}">
+            <button type="button" class="toggle-row ${cls}" aria-pressed="${st.seen}" data-toggle-item="${id}">
+              ${spriteImg(itemSpriteRel(id), name, "sprite sprite-item")}
+              <span class="row-body">
+                <span class="row-title-line">
+                  <span class="row-name">${esc(name)}</span>
+                  <span class="row-id">#${id}</span>
+                </span>
+                ${desc ? `<span class="row-desc">${esc(desc)}</span>` : ""}
+                ${unlockLine ? `<span class="row-unlock-hint">${UI_ICONS.lock} ${esc(unlockLine)}</span>` : ""}
+                <span class="row-meta">
+                  <span class="stamp-tag ${badgeCls}">${esc(badgeTxt)}</span>
+                  <span class="dlc-tag" data-dlc="${esc(dlc)}">${esc(dlc)}</span>
+                </span>
               </span>
-              ${desc ? `<span class="row-desc">${esc(desc)}</span>` : ""}
-              <span class="row-meta"><span class="dlc-tag" data-dlc="${esc(dlc)}">${esc(dlc)}</span></span>
-            </span>
-          </button>
+            </button>
+            ${!st.unlocked && st.achId ? `
+              <div class="item-card-foot">
+                <button type="button" class="btn btn-sm" data-unlock-item-secret="${st.achId}">${esc(t("itemUnlockSecretBtn", { id: st.achId }))}</button>
+                <button type="button" class="btn btn-sm btn-ghost" data-jump-secret="${st.achId}">${esc(t("piRewardInspect"))}</button>
+              </div>
+            ` : ""}
+          </div>
         `;
       }).join("") || `
         <div class="empty-state">
@@ -1291,8 +1485,9 @@ function renderItemsListHtml() {
 
 function patchItemsResults() {
   const filtered = getFilteredItems();
+  const cnts = getItemCounts(state.model);
   const cntEl = $("#item-count-label");
-  if (cntEl) cntEl.textContent = t("itemCount", { n: filtered.length });
+  if (cntEl) cntEl.textContent = t("itemCount", { n: filtered.length, seen: cnts.seen, unseen: cnts.unseen, locked: cnts.locked });
   const bulkBtn = $("#item-bulk-btn");
   if (bulkBtn) bulkBtn.textContent = t("itemMarkFilter", { n: filtered.length });
   const area = $("#item-results-area");
@@ -1301,15 +1496,20 @@ function patchItemsResults() {
 
 function renderItems() {
   const filtered = getFilteredItems();
+  const cnts = getItemCounts(state.model);
   const dlcs = ["all", "Rebirth", "Afterbirth", "AB+", "Booster", "Repentance"];
 
   $("#pane-items").innerHTML = `
     <div class="view-head">
       <div>
         <h2>${esc(t("itemTitle"))}</h2>
-        <p class="tnum" id="item-count-label">${esc(t("itemCount", { n: filtered.length }))}</p>
+        <p class="tnum" id="item-count-label">${esc(t("itemCount", { n: filtered.length, seen: cnts.seen, unseen: cnts.unseen, locked: cnts.locked }))}</p>
       </div>
       <div class="filter-chips">
+        <div class="seg-switch" style="width:auto" role="group">
+          <button type="button" class="seg-btn ${state.itemViewMode === "grid" ? "is-active" : ""}" aria-pressed="${state.itemViewMode === "grid"}" data-item-view="grid">${esc(t("itemViewGrid"))}</button>
+          <button type="button" class="seg-btn ${state.itemViewMode === "list" ? "is-active" : ""}" aria-pressed="${state.itemViewMode === "list"}" data-item-view="list">${esc(t("itemViewList"))}</button>
+        </div>
         <button type="button" class="btn btn-sm btn-primary" id="item-bulk-btn" data-item-bulk="1">${esc(t("itemMarkFilter", { n: filtered.length }))}</button>
         <button type="button" class="btn btn-sm" data-item-bulk="0">${esc(t("itemClearFilter"))}</button>
       </div>
@@ -1321,7 +1521,12 @@ function renderItems() {
         <input type="search" class="input" id="item-search" aria-label="${esc(t("itemSearchAria"))}" placeholder="${esc(t("itemSearchPh"))}" value="${esc(state.itemQuery)}" />
       </div>
       <div class="filter-chips">
-        ${[["all", t("itemFilterAll")], ["seen", t("itemFilterSeen")], ["missing", t("itemFilterMissing")]].map(([id, lbl]) => `
+        ${[
+          ["all", t("itemFilterAll", { n: cnts.total })],
+          ["seen", t("itemFilterSeen", { n: cnts.seen })],
+          ["unseen", t("itemFilterUnseen", { n: cnts.unseen })],
+          ["locked", t("itemFilterLocked", { n: cnts.locked })],
+        ].map(([id, lbl]) => `
           <button type="button" class="chip ${state.itemStatus === id ? "is-active" : ""}" aria-pressed="${state.itemStatus === id}" data-item-status="${id}">${esc(lbl)}</button>
         `).join("")}
       </div>
@@ -1381,6 +1586,13 @@ function renderChallenges() {
         <p>${esc(t("chSub"))}</p>
       </div>
       <div class="filter-chips">
+        <div class="brush-group">
+          <span style="font-size:12px;font-weight:700;color:var(--ink-2)">${esc(t("chSyncLabel"))}</span>
+          <div class="seg-switch" style="width:auto" role="group" aria-label="${esc(t("ulModeAria"))}">
+            <button type="button" class="seg-btn ${state.coherentUnlocks ? "is-active" : ""}" aria-pressed="${state.coherentUnlocks}" data-coherent-mode="1">${esc(t("piCoherentOn"))}</button>
+            <button type="button" class="seg-btn ${!state.coherentUnlocks ? "is-active" : ""}" aria-pressed="${!state.coherentUnlocks}" data-coherent-mode="0">${esc(t("piCoherentOff"))}</button>
+          </div>
+        </div>
         <button type="button" class="btn btn-sm btn-primary" data-ch-bulk="1">${esc(t("chCompleteAll"))}</button>
         <button type="button" class="btn btn-sm" data-ch-bulk="0">${esc(t("chResetAll"))}</button>
       </div>
@@ -2069,7 +2281,6 @@ function renderPager(prefix, page, totalPages, totalItems) {
 // STATIC INITIALIZATION & EVENT DELEGATION
 // =====================================================================
 function initStaticChrome() {
-  $("#dropzone-icon").innerHTML = UI_ICONS.upload;
   $("#drop-veil-icon").innerHTML = UI_ICONS.upload;
 
   // Mini Post-It decoration on landing (real in-game Hard mark sprites)
@@ -2146,9 +2357,17 @@ function initStaticChrome() {
   });
 
   $("#btn-open-another").addEventListener("click", () => globalInput.click());
+  $("#btn-quick-search").addEventListener("click", openQuickSearch);
+  $("#top-diffs").addEventListener("click", openDiffDialog);
   $("#btn-undo").addEventListener("click", undo);
   $("#btn-redo").addEventListener("click", redo);
   $("#btn-export").addEventListener("click", exportCurrentSave);
+
+  // Close dialogs on backdrop click
+  for (const dlgId of ["#diff-dialog", "#qs-dialog"]) {
+    const dlg = $(dlgId);
+    dlg.addEventListener("click", (e) => { if (e.target === dlg) dlg.close(); });
+  }
 
   // Landing starter buttons
   $("#btn-start-deadgod").addEventListener("click", () => {
@@ -2195,12 +2414,289 @@ function initStaticChrome() {
   window.addEventListener("keydown", (e) => {
     if (!state.model) return;
     const mod = e.metaKey || e.ctrlKey;
-    if (mod && e.key.toLowerCase() === "z" && !e.shiftKey && !e.target.matches("input, textarea")) {
+    const inField = e.target.matches("input, textarea, select");
+    if ((mod && e.key.toLowerCase() === "k") || (!mod && e.key === "/" && !inField && !$("#qs-dialog").open)) {
+      e.preventDefault();
+      openQuickSearch();
+      return;
+    }
+    if (mod && e.key.toLowerCase() === "z" && !e.shiftKey && !inField) {
       e.preventDefault(); undo();
-    } else if (mod && ((e.key.toLowerCase() === "z" && e.shiftKey) || e.key.toLowerCase() === "y") && !e.target.matches("input, textarea")) {
+    } else if (mod && ((e.key.toLowerCase() === "z" && e.shiftKey) || e.key.toLowerCase() === "y") && !inField) {
       e.preventDefault(); redo();
     } else if (mod && e.key.toLowerCase() === "s") {
       e.preventDefault(); exportCurrentSave();
+    }
+  });
+}
+
+// =====================================================================
+// DIFF SUMMARY DIALOG ("WHAT CHANGED?")
+// =====================================================================
+function openDiffDialog() {
+  if (!state.model || !state.originalModel) return;
+  const dlg = $("#diff-dialog");
+  const d = computeHumanDiff(state.originalModel, state.model);
+  const rows = [];
+
+  if (d.versionChanged) {
+    rows.push({
+      title: t("diffVersion"),
+      badge: state.model.isRepPlus ? "Repentance+" : "Repentance",
+      detail: "",
+    });
+  }
+  if (d.marksChanged.length) {
+    const preview = d.marksChanged.slice(0, 6).map((x) => {
+      const ch = CHARACTERS[x.charId]?.name || "";
+      const mk = MARKS[x.markId]?.short || "";
+      return `${ch} → ${mk} (${markStatusLabel(decodeMark(x.after), x.markId)})`;
+    });
+    if (d.marksChanged.length > 6) preview.push(t("diffMore", { n: d.marksChanged.length - 6 }));
+    rows.push({ title: t("diffMarks"), badge: t("diffChangedN", { n: d.marksChanged.length }), detail: preview.join(" · ") });
+  }
+  if (d.secretsAdded.length || d.secretsRemoved.length) {
+    const parts = [];
+    if (d.secretsAdded.length) parts.push(`+${d.secretsAdded.length}`);
+    if (d.secretsRemoved.length) parts.push(`-${d.secretsRemoved.length}`);
+    const names = d.secretsAdded.slice(0, 6).map((id) => ACHIEVEMENTS[id - 1]?.[1] || `#${id}`);
+    if (d.secretsAdded.length > 6) names.push(t("diffMore", { n: d.secretsAdded.length - 6 }));
+    rows.push({ title: t("diffSecrets"), badge: parts.join(" / "), detail: names.join(", ") });
+  }
+  if (d.donationBefore !== d.donationAfter) {
+    rows.push({ title: t("ovShopMachine"), badge: `${d.donationBefore} → ${d.donationAfter}`, detail: "" });
+  }
+  if (d.greedBefore !== d.greedAfter) {
+    rows.push({ title: t("ovGreedMachine"), badge: `${d.greedBefore} → ${d.greedAfter}`, detail: "" });
+  }
+  if (d.challengesAdded.length || d.challengesRemoved.length) {
+    const parts = [];
+    if (d.challengesAdded.length) parts.push(`+${d.challengesAdded.length}`);
+    if (d.challengesRemoved.length) parts.push(`-${d.challengesRemoved.length}`);
+    const names = d.challengesAdded.slice(0, 5).map((id) => CHALLENGES[id - 1]?.[1] || `#${id}`);
+    if (d.challengesAdded.length > 5) names.push(t("diffMore", { n: d.challengesAdded.length - 5 }));
+    rows.push({ title: t("diffChallenges"), badge: parts.join(" / "), detail: names.join(", ") });
+  }
+  if (d.itemsAdded || d.itemsRemoved) {
+    const parts = [];
+    if (d.itemsAdded) parts.push(`+${d.itemsAdded}`);
+    if (d.itemsRemoved) parts.push(`-${d.itemsRemoved}`);
+    rows.push({ title: t("diffItems"), badge: parts.join(" / "), detail: "" });
+  }
+  if (d.endingsAdded.length || d.endingsRemoved.length) {
+    const parts = [];
+    if (d.endingsAdded.length) parts.push(`+${d.endingsAdded.length}`);
+    if (d.endingsRemoved.length) parts.push(`-${d.endingsRemoved.length}`);
+    const names = d.endingsAdded.slice(0, 5).map((idx) => cutsceneLabel(idx, CUTSCENES[idx] || `#${idx}`));
+    if (d.endingsAdded.length > 5) names.push(t("diffMore", { n: d.endingsAdded.length - 5 }));
+    rows.push({ title: t("diffEndings"), badge: parts.join(" / "), detail: names.join(" · ") });
+  }
+  if (d.bossesChanged) rows.push({ title: t("diffBosses"), badge: t("diffChangedN", { n: d.bossesChanged }), detail: "" });
+  if (d.bestiaryChanged) rows.push({ title: t("diffBestiary"), badge: t("diffChangedN", { n: d.bestiaryChanged }), detail: "" });
+  if (d.seedsChanged) rows.push({ title: t("diffSeeds"), badge: t("diffChangedN", { n: d.seedsChanged }), detail: "" });
+  if (d.stagesChanged) rows.push({ title: t("diffStages"), badge: t("diffChangedN", { n: d.stagesChanged }), detail: "" });
+  if (d.otherCountersChanged) rows.push({ title: t("diffOtherCounters"), badge: t("diffChangedN", { n: d.otherCountersChanged }), detail: "" });
+
+  dlg.innerHTML = `
+    <div class="dialog-head">
+      <h3 id="diff-dialog-title">${esc(t("diffTitle"))}</h3>
+      <button type="button" class="btn btn-sm" data-close-dialog="diff-dialog">${esc(t("diffClose"))}</button>
+    </div>
+    <div class="dialog-body">
+      ${rows.length ? rows.map((r) => `
+        <div class="diff-item">
+          <div class="diff-item-top">
+            <span>${esc(r.title)}</span>
+            <span class="stamp-tag is-gold tnum">${esc(r.badge)}</span>
+          </div>
+          ${r.detail ? `<div class="diff-item-detail">${esc(r.detail)}</div>` : ""}
+        </div>
+      `).join("") : `<p style="color:var(--ink-2)">${esc(t("diffEmpty"))}</p>`}
+    </div>
+    <div class="dialog-foot">
+      <button type="button" class="btn btn-sm" data-action="revert-original" data-needs-confirm="${esc(t("binRevertAll"))}">${esc(t("binRevertAll"))}</button>
+      <button type="button" class="btn btn-sm btn-primary" data-dialog-export="1">${UI_ICONS.download} ${esc(t("exportBtn"))}</button>
+    </div>
+  `;
+  if (!dlg.open) dlg.showModal();
+}
+
+// =====================================================================
+// GLOBAL QUICK JUMP PALETTE (Cmd/Ctrl+K or /)
+// =====================================================================
+function searchQuickEntries(query) {
+  const m = state.model;
+  if (!m) return [];
+  const q = query.trim().toLowerCase();
+  const c1 = m.chunks.get(1).values;
+  const c4 = m.chunks.get(4).values;
+  const c6 = m.chunks.get(6).values;
+  const c7 = m.chunks.get(7).values;
+  const c8 = m.chunks.get(8).values;
+  const maxAch = m.isRepPlus ? Math.min(641, c1.length - 1) : Math.min(637, c1.length - 1);
+
+  const results = [];
+  const pushScored = (entry, hay, name) => {
+    if (!q) { results.push({ ...entry, score: 1 }); return; }
+    const lName = name.toLowerCase();
+    if (lName === q) results.push({ ...entry, score: 100 });
+    else if (lName.startsWith(q)) results.push({ ...entry, score: 80 });
+    else if (lName.includes(q)) results.push({ ...entry, score: 60 });
+    else if (hay.toLowerCase().includes(q)) results.push({ ...entry, score: 30 });
+  };
+
+  for (const ch of CHARACTERS) {
+    pushScored({
+      kind: "char", id: ch.id, name: ch.name, sub: ch.title || "", cat: t("qsCatChar"),
+      sprite: characterSpriteRel(ch.id), on: ch.unlockAch === null || !!c1[ch.unlockAch],
+    }, `${ch.name} ${ch.title || ""}`, ch.name);
+  }
+  for (const u of CHAR_UPGRADES) {
+    const ut = upgradeText(u);
+    const cname = CHARACTERS[u.charId].name;
+    pushScored({
+      kind: "upgrade", id: u.id, name: `${cname} → ${ut.title}`, sub: ut.desc, cat: t("qsCatUpgrade"),
+      sprite: achievementSpriteRel(u.achId), on: !!c1[u.achId],
+    }, `${cname} ${ut.title} ${ut.desc}`, ut.title);
+  }
+  for (const rt of ROUTE_UNLOCKS) {
+    if (rt.repPlusOnly && !m.isRepPlus) continue;
+    const rtxt = routeText(rt);
+    pushScored({
+      kind: "route", id: rt.id, name: rtxt.title, sub: rtxt.desc, cat: t("qsCatRoute"),
+      sprite: achievementSpriteRel(rt.achId), on: !!c1[rt.achId],
+    }, `${rtxt.title} ${rtxt.desc}`, rtxt.title);
+  }
+  if (q) {
+    for (const [id, name, reward] of CHALLENGES) {
+      pushScored({
+        kind: "challenge", id, name: `#${id} ${name}`, sub: reward, cat: t("qsCatChallenge"),
+        sprite: challengeSpriteRel(id), on: !!c7[id],
+      }, `${id} ${name} ${reward}`, name);
+    }
+    for (let i = 1; i < CUTSCENES.length; i++) {
+      const lbl = cutsceneLabel(i, CUTSCENES[i]);
+      pushScored({
+        kind: "ending", id: i, name: lbl, sub: `#${i}`, cat: t("qsCatEnding"),
+        sprite: itemSpriteRel(327), on: (c8[i] || 0) > 0,
+      }, `${i} ${lbl} ${CUTSCENES[i]}`, lbl);
+    }
+    for (const [id, name] of BOSSES) {
+      pushScored({
+        kind: "boss", id, name, sub: `#${id}`, cat: t("qsCatBoss"),
+        sprite: bossSpriteRel(id), on: !!c6[id],
+      }, `${id} ${name}`, name);
+    }
+    for (const [id, name, ig, ul] of ACHIEVEMENTS) {
+      if (id > maxAch) continue;
+      pushScored({
+        kind: "secret", id, name, sub: `#${id} · ${ul || ig}`, cat: t("qsCatSecret"),
+        sprite: achievementSpriteRel(id), on: !!c1[id],
+      }, `#${id} ${id} ${name} ${ul} ${ig}`, name);
+    }
+    for (const [id, name, desc] of ITEMS) {
+      pushScored({
+        kind: "item", id, name, sub: `#${id}${desc ? ` · ${desc}` : ""}`, cat: t("qsCatItem"),
+        sprite: itemSpriteRel(id), on: !!c4[id],
+      }, `#${id} ${id} ${name} ${desc}`, name);
+    }
+  }
+
+  results.sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
+  return results.slice(0, 28);
+}
+
+let qsCurrentList = [];
+
+function renderQuickSearchResults() {
+  qsCurrentList = searchQuickEntries(state.qsQuery);
+  if (state.qsIdx >= qsCurrentList.length) state.qsIdx = 0;
+  const wrap = $("#qs-results");
+  if (!wrap) return;
+  wrap.innerHTML = qsCurrentList.map((r, i) => `
+    <button type="button" class="qs-row ${i === state.qsIdx ? "is-active" : ""}" data-qs-pick="${i}">
+      <span class="qs-row-l">
+        ${r.sprite ? spriteImg(r.sprite, "", "sprite", true) : ""}
+        <span style="display:grid;min-width:0">
+          <span class="qs-name">${esc(r.name)}</span>
+          ${r.sub ? `<span class="qs-sub" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(r.sub)}</span>` : ""}
+        </span>
+      </span>
+      <span class="filter-chips" style="flex:0 0 auto">
+        <span class="stamp-tag ${r.on ? "is-ok" : ""}">${esc(r.cat)}</span>
+      </span>
+    </button>
+  `).join("") || `<div style="padding:20px;text-align:center;color:var(--ink-3)">${esc(t("qsEmpty"))}</div>`;
+}
+
+function executeQuickJump(entry) {
+  if (!entry) return;
+  $("#qs-dialog").close();
+  if (entry.kind === "char") {
+    state.selectedChar = entry.id;
+    state.charFilter = CHARACTERS[entry.id].tainted ? "tainted" : "regular";
+    state.postitMode = "sheet";
+    switchView("postit");
+  } else if (entry.kind === "upgrade" || entry.kind === "route") {
+    switchView("unlocks");
+  } else if (entry.kind === "secret") {
+    state.achQuery = String(entry.id);
+    state.achStatus = "all";
+    state.achDlc = "all";
+    state.achPage = 1;
+    switchView("achievements");
+  } else if (entry.kind === "item") {
+    state.itemQuery = entry.name;
+    state.itemStatus = "all";
+    state.itemDlc = "all";
+    state.itemPage = 1;
+    switchView("items");
+  } else if (entry.kind === "challenge") {
+    state.chQuery = String(entry.id);
+    state.chStatus = "all";
+    switchView("challenges");
+  } else if (entry.kind === "boss") {
+    state.bossQuery = entry.name;
+    switchView("world");
+  } else if (entry.kind === "ending") {
+    state.bossQuery = "";
+    switchView("world");
+  }
+}
+
+function openQuickSearch() {
+  if (!state.model) return;
+  state.qsQuery = "";
+  state.qsIdx = 0;
+  const dlg = $("#qs-dialog");
+  dlg.innerHTML = `
+    <div class="qs-input-bar">
+      ${UI_ICONS.search}
+      <input type="search" class="qs-input" id="qs-input" placeholder="${esc(t("qsPlaceholder"))}" autocomplete="off" />
+      <button type="button" class="btn btn-sm" data-close-dialog="qs-dialog">Esc</button>
+    </div>
+    <div class="qs-results" id="qs-results"></div>
+    <div class="qs-foot">${esc(t("qsHint"))}</div>
+  `;
+  renderQuickSearchResults();
+  if (!dlg.open) dlg.showModal();
+  const inp = $("#qs-input");
+  inp.focus();
+  inp.addEventListener("input", () => {
+    state.qsQuery = inp.value;
+    state.qsIdx = 0;
+    renderQuickSearchResults();
+  });
+  inp.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      if (qsCurrentList.length) { state.qsIdx = (state.qsIdx + 1) % qsCurrentList.length; renderQuickSearchResults(); }
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      if (qsCurrentList.length) { state.qsIdx = (state.qsIdx - 1 + qsCurrentList.length) % qsCurrentList.length; renderQuickSearchResults(); }
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      executeQuickJump(qsCurrentList[state.qsIdx]);
     }
   });
 }
@@ -2258,6 +2754,42 @@ document.addEventListener("click", (e) => {
     return;
   }
 
+  if (btn.dataset.closeDialog) {
+    const dlg = $(`#${btn.dataset.closeDialog}`);
+    if (dlg) dlg.close();
+    return;
+  }
+  if (btn.dataset.dialogExport) {
+    $("#diff-dialog").close();
+    exportCurrentSave();
+    return;
+  }
+  if (btn.dataset.qsPick !== undefined) {
+    executeQuickJump(qsCurrentList[Number(btn.dataset.qsPick)]);
+    return;
+  }
+  if (btn.dataset.jumpMissing) {
+    const k = btn.dataset.jumpMissing;
+    if (k === "secrets") { state.achStatus = "locked"; state.achQuery = ""; state.achDlc = "all"; state.achPage = 1; switchView("achievements"); }
+    else if (k === "items") {
+      const cnts = getItemCounts(state.model);
+      state.itemStatus = cnts.unseen > 0 ? "unseen" : "locked";
+      state.itemQuery = ""; state.itemDlc = "all"; state.itemPage = 1;
+      switchView("items");
+    }
+    else if (k === "challenges") { state.chStatus = "todo"; state.chQuery = ""; switchView("challenges"); }
+    else if (k === "endings") { switchView("world"); }
+    return;
+  }
+  if (btn.dataset.jumpSecret) {
+    state.achQuery = String(btn.dataset.jumpSecret);
+    state.achStatus = "all";
+    state.achDlc = "all";
+    state.achPage = 1;
+    switchView("achievements");
+    return;
+  }
+
   if (btn.dataset.nav) { switchView(btn.dataset.nav); return; }
   if (btn.dataset.jump) { switchView(btn.dataset.jump); return; }
 
@@ -2290,7 +2822,9 @@ document.addEventListener("click", (e) => {
     else if (p === "deadgod-solo") commit((m) => applyDeadGodPreset(m, { includeOnline: false }), t("toastDeadGodSolo"));
     else if (p === "deadgod-keepstats") commit((m) => applyDeadGodPreset(m, { includeOnline: m.isRepPlus, keepStats: true }), t("toastKeepStats"));
     else if (p === "all-chars") commit((m) => applyAllCharactersPreset(m), t("toastAllChars"));
-    else if (p === "all-challenges") commit((m) => { const c7 = m.chunks.get(7).values; for (let i = 1; i <= 45; i++) c7[i] = 1; }, t("toastAllChallenges"));
+    else if (p === "all-challenges") commit((m) => {
+      for (let i = 1; i <= 45; i++) applyChallengeWithCoherence(m, i, true, state.coherentUnlocks);
+    }, t("toastAllChallenges"));
     else if (p === "online-unlock") commit((m) => {
       const c1 = m.chunks.get(1).values;
       for (let i = 638; i <= 641 && i < c1.length; i++) c1[i] = 1;
@@ -2543,11 +3077,22 @@ document.addEventListener("click", (e) => {
   }
 
   // Items
+  if (btn.dataset.itemView) { state.itemViewMode = btn.dataset.itemView; renderItems(); return; }
   if (btn.dataset.itemStatus) { state.itemStatus = btn.dataset.itemStatus; state.itemPage = 1; renderItems(); return; }
   if (btn.dataset.itemDlc) { state.itemDlc = btn.dataset.itemDlc; state.itemPage = 1; renderItems(); return; }
   if (btn.dataset.toggleItem) {
     const id = Number(btn.dataset.toggleItem);
+    state.itemHoverId = id;
     commit((m) => { const c4 = m.chunks.get(4).values; c4[id] = c4[id] ? 0 : 1; });
+    return;
+  }
+  if (btn.dataset.unlockItemSecret) {
+    const achId = Number(btn.dataset.unlockItemSecret);
+    const ach = ACHIEVEMENTS[achId - 1];
+    commit((m) => {
+      const c1 = m.chunks.get(1).values;
+      if (achId < c1.length) c1[achId] = 1;
+    }, `${ach ? ach[1] : `Secret #${achId}`} — ${t("toastUnlocked")}`);
     return;
   }
   if (btn.dataset.itemBulk !== undefined) {
@@ -2560,18 +3105,25 @@ document.addEventListener("click", (e) => {
     return;
   }
 
-  // Challenges
+  // Challenges (coherent mode unlocks the reward secret in Chunk #1!)
   if (btn.dataset.chStatus) { state.chStatus = btn.dataset.chStatus; renderChallenges(); return; }
   if (btn.dataset.toggleCh) {
     const id = Number(btn.dataset.toggleCh);
-    commit((m) => { const c7 = m.chunks.get(7).values; c7[id] = c7[id] ? 0 : 1; });
+    const nextOn = !state.model.chunks.get(7).values[id];
+    let chRes = null;
+    commit((m) => { chRes = applyChallengeWithCoherence(m, id, nextOn, state.coherentUnlocks); });
+    if (chRes && chRes.unlockedAch) {
+      const ch = CHALLENGES[id - 1];
+      const ach = ACHIEVEMENTS[chRes.unlockedAch - 1];
+      showToast(t("toastChallengeSync", { name: ch ? ch[1] : `#${id}`, reward: ach ? ach[1] : `#${chRes.unlockedAch}` }));
+    }
     return;
   }
   if (btn.dataset.chBulk !== undefined) {
-    const v = Number(btn.dataset.chBulk);
+    const on = btn.dataset.chBulk === "1";
     commit(
-      (m) => { const c7 = m.chunks.get(7).values; for (let i = 1; i <= 45; i++) c7[i] = v; },
-      v ? t("toastAllChallenges") : t("toastChallengesReset")
+      (m) => { for (let i = 1; i <= 45; i++) applyChallengeWithCoherence(m, i, on, state.coherentUnlocks); },
+      on ? t("toastAllChallenges") : t("toastChallengesReset")
     );
     return;
   }
@@ -2678,6 +3230,7 @@ document.addEventListener("click", (e) => {
   if (btn.dataset.action === "json-export") { $("#preset-json-export").click(); return; }
   if (btn.dataset.action === "revert-original") {
     if (!state.model.originalBytes.length) return;
+    if ($("#diff-dialog").open) $("#diff-dialog").close();
     state.undoStack.push(cloneSave(state.model));
     state.redoStack = [];
     const restored = parseSave(state.model.originalBytes, state.model.filename);
@@ -2823,6 +3376,23 @@ document.addEventListener("contextmenu", (e) => {
   e.preventDefault();
   state.selectedMark = Number(stamp.dataset.stampMark);
   renderPostIt();
+});
+
+// Live hover/focus preview bar on My Stuff Icon Grid
+const ITEM_BY_ID = new Map(ITEMS.map((it) => [it[0], it]));
+function updateStuffHoverBar(itemId) {
+  state.itemHoverId = itemId;
+  const bar = $("#stuff-hover-bar");
+  if (!bar) return;
+  bar.innerHTML = renderStuffHoverHtml(itemId);
+}
+document.addEventListener("mouseover", (e) => {
+  const tile = e.target.closest("[data-item-hover]");
+  if (tile) updateStuffHoverBar(Number(tile.dataset.itemHover));
+});
+document.addEventListener("focusin", (e) => {
+  const tile = e.target.closest("[data-item-hover]");
+  if (tile) updateStuffHoverBar(Number(tile.dataset.itemHover));
 });
 
 // Boot

@@ -2,8 +2,9 @@
 // for The Binding of Isaac: Repentance+ (ISAACNGSAVE10R) and Repentance (ISAACNGSAVE09R)
 import {
   CHARACTERS, MARKS, ACHIEVEMENTS, ITEMS, ENTITIES, UNUSED_ITEM_IDS,
-  CHAR_UPGRADES, ROUTE_UNLOCKS, DONATION_MILESTONES, GREED_MILESTONES
-} from "./data.js";
+  CHAR_UPGRADES, ROUTE_UNLOCKS, DONATION_MILESTONES, GREED_MILESTONES,
+  CHALLENGE_ACH_IDS
+} from "./data.js?v=3";
 
 export const MAGIC_REP_PLUS = "ISAACNGSAVE10R  ";
 export const MAGIC_REP = "ISAACNGSAVE09R  ";
@@ -1012,6 +1013,178 @@ export function applyBossEncounterWithCoherence(model, bossId, nextVal, coherent
   for (const pre of STORY_BOSS_PREREQS[bossId] || []) {
     if (pre < c6.length) c6[pre] = 1;
   }
+}
+
+// Coherent Challenge toggle: marks challenge done in Chunk #7 AND unlocks its reward secret in Chunk #1
+export function applyChallengeWithCoherence(model, challengeId, completed, coherent = true) {
+  const c1 = model.chunks.get(1).values;
+  const c7 = model.chunks.get(7).values;
+  const val = completed ? 1 : 0;
+  if (challengeId >= 1 && challengeId < c7.length) c7[challengeId] = val;
+  let unlockedAch = null;
+  if (val && coherent) {
+    const achId = CHALLENGE_ACH_IDS[challengeId - 1];
+    if (achId && achId < c1.length && !c1[achId]) {
+      c1[achId] = 1;
+      unlockedAch = achId;
+    }
+  }
+  return { unlockedAch };
+}
+
+// Lookup exact Character × Mark unlock rewards for Post-It Inspector
+export function getMarkRewardsForChar(charId, markId) {
+  const rules = CHAR_MARK_ACH_RULES[charId] || [];
+  const direct = [];
+  let capstone = null;
+  for (const r of rules) {
+    const ach = ACHIEVEMENTS[r.achId - 1];
+    const name = ach ? ach[1] : `Secret #${r.achId}`;
+    if (r.marks.length === 12) {
+      capstone = { achId: r.achId, name, hardOnly: true, marks: r.marks };
+    } else if (r.marks.includes(markId)) {
+      direct.push({
+        achId: r.achId,
+        name,
+        hardOnly: !!r.hardOnly,
+        groupedMarks: r.marks.length > 1 ? r.marks : null,
+      });
+    }
+  }
+  // Put Greed (normal) before Greedier (hardOnly) for clarity
+  direct.sort((a, b) => Number(a.hardOnly) - Number(b.hardOnly));
+  return { direct, capstone };
+}
+
+// Authentic Binding of Isaac Save File Portrait / Rank
+export function getSaveRank(model) {
+  const c1 = model.chunks.get(1).values;
+  if (c1[637]) return { achId: 637, spriteRel: "achievements/637.png", labelEn: "Dead God!", labelFr: "Dead God!", tier: "gold", isDeadGod: true };
+  if (c1[339]) return { achId: 339, spriteRel: "achievements/339.png", labelEn: "1,000,000%", labelFr: "1 000 000 %", tier: "gold", isDeadGod: false };
+  if (c1[235]) return { achId: 235, spriteRel: "achievements/235.png", labelEn: "1001%", labelFr: "1001 %", tier: "gold", isDeadGod: false };
+  if (c1[84])  return { achId: 84,  spriteRel: "achievements/84.png",  labelEn: "Real Platinum God!", labelFr: "Real Platinum God!", tier: "gold", isDeadGod: false };
+  if (c1[69])  return { achId: 69,  spriteRel: "achievements/69.png",  labelEn: "Platinum God!", labelFr: "Platinum God!", tier: "gold", isDeadGod: false };
+  if (c1[41])  return { achId: 41,  spriteRel: "achievements/41.png",  labelEn: "Golden God!", labelFr: "Golden God!", tier: "gold", isDeadGod: false };
+  if (c1[635]) return { achId: 635, spriteRel: "achievements/635.png", labelEn: "Home Unlocked", labelFr: "Route Home débloquée", tier: "accent", isDeadGod: false };
+  if (c1[407]) return { achId: 407, spriteRel: "achievements/407.png", labelEn: "Alt Path Unlocked", labelFr: "Alt Path débloqué", tier: "accent", isDeadGod: false };
+  if (c1[57] && c1[78]) return { achId: 57, spriteRel: "achievements/57.png", labelEn: "Polaroid & Negative", labelFr: "Polaroid & Negative", tier: "ok", isDeadGod: false };
+  if (c1[34])  return { achId: 34,  spriteRel: "achievements/34.png",  labelEn: "It Lives!", labelFr: "It Lives!", tier: "ok", isDeadGod: false };
+  if (c1[4])   return { achId: 4,   spriteRel: "achievements/4.png",   labelEn: "The Womb", labelFr: "The Womb", tier: "ok", isDeadGod: false };
+  return { achId: null, spriteRel: "characters/Isaac.png", labelEn: "Fresh Run", labelFr: "Nouvelle partie", tier: "", isDeadGod: false };
+}
+
+// Human-readable diff between originally loaded save and current edited model
+export function computeHumanDiff(origModel, curModel) {
+  const diff = {
+    versionChanged: origModel.isRepPlus !== curModel.isRepPlus,
+    secretsAdded: [], secretsRemoved: [],
+    marksChanged: [],
+    itemsAdded: 0, itemsRemoved: 0,
+    challengesAdded: [], challengesRemoved: [],
+    donationBefore: origModel.chunks.get(2).values[20] || 0,
+    donationAfter: curModel.chunks.get(2).values[20] || 0,
+    greedBefore: origModel.chunks.get(2).values[115] || 0,
+    greedAfter: curModel.chunks.get(2).values[115] || 0,
+    endingsAdded: [], endingsRemoved: [],
+    bossesChanged: 0, bestiaryChanged: 0, seedsChanged: 0, stagesChanged: 0, otherCountersChanged: 0,
+  };
+
+  // Chunk 1: Secrets
+  const o1 = origModel.chunks.get(1).values, n1 = curModel.chunks.get(1).values;
+  const max1 = Math.max(o1.length, n1.length);
+  for (let i = 1; i < max1; i++) {
+    const a = !!(o1[i] || 0), b = !!(n1[i] || 0);
+    if (!a && b) diff.secretsAdded.push(i);
+    else if (a && !b) diff.secretsRemoved.push(i);
+  }
+
+  // Chunk 2: Post-It marks & other counters
+  const o2 = origModel.chunks.get(2).values, n2 = curModel.chunks.get(2).values;
+  const markIndices = new Set([20, 115]);
+  for (let c = 0; c < 34; c++) {
+    for (let m = 0; m < 12; m++) {
+      const idx = getMarkCounterIndex(c, m);
+      markIndices.add(idx);
+      const a = o2[idx] || 0, b = n2[idx] || 0;
+      if (a !== b) diff.marksChanged.push({ charId: c, markId: m, before: a, after: b });
+    }
+  }
+  const max2 = Math.max(o2.length, n2.length);
+  for (let i = 0; i < max2; i++) {
+    if (!markIndices.has(i) && (o2[i] || 0) !== (n2[i] || 0)) diff.otherCountersChanged++;
+  }
+
+  // Chunk 4: Collectibles
+  const o4 = origModel.chunks.get(4).values, n4 = curModel.chunks.get(4).values;
+  for (const [id] of ITEMS) {
+    const a = !!(o4[id] || 0), b = !!(n4[id] || 0);
+    if (!a && b) diff.itemsAdded++;
+    else if (a && !b) diff.itemsRemoved++;
+  }
+
+  // Chunk 7: Challenges
+  const o7 = origModel.chunks.get(7).values, n7 = curModel.chunks.get(7).values;
+  for (let i = 1; i <= 45; i++) {
+    const a = !!(o7[i] || 0), b = !!(n7[i] || 0);
+    if (!a && b) diff.challengesAdded.push(i);
+    else if (a && !b) diff.challengesRemoved.push(i);
+  }
+
+  // Chunk 8: Endings / Cutscenes
+  const o8 = origModel.chunks.get(8).values, n8 = curModel.chunks.get(8).values;
+  for (let i = 1; i < Math.max(o8.length, n8.length); i++) {
+    const a = (o8[i] || 0) > 0, b = (n8[i] || 0) > 0;
+    if (!a && b) diff.endingsAdded.push(i);
+    else if (a && !b) diff.endingsRemoved.push(i);
+  }
+
+  // Chunk 6: Bosses
+  const o6 = origModel.chunks.get(6).values, n6 = curModel.chunks.get(6).values;
+  for (let i = 1; i < Math.max(o6.length, n6.length); i++) {
+    if (!!(o6[i] || 0) !== !!(n6[i] || 0)) diff.bossesChanged++;
+  }
+
+  // Chunk 10: Special Seeds
+  const o10 = origModel.chunks.get(10).values, n10 = curModel.chunks.get(10).values;
+  for (let i = 1; i < Math.max(o10.length, n10.length); i++) {
+    if (!!(o10[i] || 0) !== !!(n10[i] || 0)) diff.seedsChanged++;
+  }
+
+  // Chunk 11: Bestiary
+  const ob = origModel.chunks.get(11).subMaps, nb = curModel.chunks.get(11).subMaps;
+  const bestKeys = new Set();
+  for (const s of [1, 2, 3, 4]) {
+    for (const k of ob[s].keys()) bestKeys.add(k);
+    for (const k of nb[s].keys()) bestKeys.add(k);
+  }
+  for (const k of bestKeys) {
+    if ([1, 2, 3, 4].some((s) => (ob[s].get(k) || 0) !== (nb[s].get(k) || 0))) diff.bestiaryChanged++;
+  }
+
+  // Chunk 12: Stages
+  const o12 = origModel.chunks.get(12)?.values, n12 = curModel.chunks.get(12)?.values;
+  if (o12 && n12) {
+    for (let i = 0; i < Math.max(o12.length, n12.length); i++) {
+      if ((o12[i] || 0) !== (n12[i] || 0)) diff.stagesChanged++;
+    }
+  }
+
+  diff.totalGroups =
+    Number(diff.versionChanged) +
+    Number(diff.secretsAdded.length + diff.secretsRemoved.length > 0) +
+    Number(diff.marksChanged.length > 0) +
+    Number(diff.itemsAdded + diff.itemsRemoved > 0) +
+    Number(diff.challengesAdded.length + diff.challengesRemoved.length > 0) +
+    Number(diff.donationBefore !== diff.donationAfter) +
+    Number(diff.greedBefore !== diff.greedAfter) +
+    Number(diff.endingsAdded.length + diff.endingsRemoved.length > 0) +
+    Number(diff.bossesChanged > 0) +
+    Number(diff.bestiaryChanged > 0) +
+    Number(diff.seedsChanged > 0) +
+    Number(diff.stagesChanged > 0) +
+    Number(diff.otherCountersChanged > 0);
+
+  return diff;
 }
 
 export function countByteDiffs(originalBytes, currentBytes) {
