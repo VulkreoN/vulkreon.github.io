@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>The Binding of Isaac: Repentance+ — Save File Editor</title>
+  <meta name="description" content="Client-side save file editor for The Binding of Isaac: Repentance+ (ISAACNGSAVE10R) and Repentance (09R). Edit all 34 Post-It notes, 641 secrets, 719 items, 45 challenges, bestiary, endings, easter eggs & auto-sign Nicalis CRC32." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600;700&family=Karla:wght@400;500;600;700;800&family=Patrick+Hand&family=Silkscreen:wght@400;700&display=swap" rel="stylesheet" />
+  <script>
+    (function () {
+      try {
+        var th = localStorage.getItem("isaac-theme");
+        if (th === "basement" || th === "paper") document.documentElement.dataset.theme = th;
+        var savedLang = localStorage.getItem("isaac-lang");
+        var navLang = (navigator.language || "en").toLowerCase();
+        var lang = (savedLang === "en" || savedLang === "fr") ? savedLang : (navLang.indexOf("fr") === 0 ? "fr" : "en");
+        document.documentElement.lang = lang;
+      } catch (e) {}
+    })();
+  </script>
+  <link rel="stylesheet" href="styles.css" />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='4' fill='%23231A15'/><rect x='2' y='2' width='28' height='28' rx='2' fill='none' stroke='%23E8DAC0' stroke-width='2'/><path d='M16 24.5C16 24.5 7.5 19.3 7.5 12.8C7.5 9.8 9.8 7.8 12.4 7.8C14 7.8 15.3 8.7 16 9.9C16.7 8.7 18 7.8 19.6 7.8C22.2 7.8 24.5 9.8 24.5 12.8C24.5 19.3 16 24.5 16 24.5Z' fill='%23C9322B'/></svg>" />
+</head>
+<body>
+
+  <header class="topbar">
+    <div class="topbar-inner">
+      <nav class="crumb" id="crumb-nav" aria-label="Breadcrumb">
+        <a href="../../" class="brand-mark" id="brand-link" title="Back to portfolio">
+          <img src="https://cdn.jsdelivr.net/gh/Demorck/Isaac-save-manager@main/assets/gfx/characters/Isaac.png" alt="Isaac" width="24" height="24" class="sprite" />
+        </a>
+        <a href="../../" data-i18n="crumbPortfolio">Portfolio</a>
+        <span class="crumb-sep">/</span>
+        <a href="../" data-i18n="crumbTools">Daily Tools</a>
+        <span class="crumb-sep">/</span>
+        <span class="crumb-cur" data-i18n="crumbCur">Isaac Save Editor</span>
+      </nav>
+
+      <div class="topbar-actions">
+        <div class="save-status-bar" id="save-status-bar" hidden>
+          <span class="save-status-name" id="top-filename">rep+persistentgamedata1.dat</span>
+          <span class="stamp-tag is-online" id="top-version">REP+ 10R</span>
+          <span class="stamp-tag is-ok tnum" id="top-crc">CRC OK</span>
+          <span class="stamp-tag is-gold tnum" id="top-diffs" hidden>0</span>
+        </div>
+
+        <div id="editor-controls" class="topbar-actions" hidden>
+          <button type="button" class="btn btn-sm btn-beam" id="btn-undo" disabled></button>
+          <button type="button" class="btn btn-sm btn-beam" id="btn-redo" disabled></button>
+          <button type="button" class="btn btn-sm btn-beam" id="btn-open-another" data-i18n="openOther">Open…</button>
+          <select class="slot-select" id="export-slot" aria-label="Save file slot">
+            <option value="1">File 1</option>
+            <option value="2">File 2</option>
+            <option value="3">File 3</option>
+          </select>
+          <button type="button" class="btn btn-sm btn-primary" id="btn-export"></button>
+        </div>
+
+        <div class="lang-switch" role="group" id="lang-switch" aria-label="Switch language">
+          <button type="button" class="lang-btn" data-set-lang="en">EN</button>
+          <button type="button" class="lang-btn" data-set-lang="fr">FR</button>
+        </div>
+
+        <button type="button" class="btn btn-sm btn-beam theme-toggle" id="theme-toggle"></button>
+      </div>
+    </div>
+  </header>
+
+  <main class="app-shell">
+    <input type="file" id="file-input-global" accept=".dat,.json" hidden />
+
+    <!-- ============ LANDING / SELECT FILE SCREEN ============ -->
+    <section class="landing" id="landing-view">
+      <div class="paper-sheet landing-main">
+        <div class="landing-banner">
+          <div class="landing-title-row">
+            <img src="https://cdn.jsdelivr.net/gh/Demorck/Isaac-save-manager@main/assets/gfx/characters/Isaac.png" alt="" width="44" height="44" class="sprite sprite-hero-isaac" aria-hidden="true" />
+            <div class="landing-headings">
+              <h1 data-i18n="landingTitle">THE BINDING OF ISAAC</h1>
+              <div class="landing-subtitle" data-i18n="landingSub">REPENTANCE+ SAVE FILE EDITOR</div>
+            </div>
+            <img src="https://cdn.jsdelivr.net/gh/Demorck/Isaac-save-manager@main/assets/gfx/achievements/637.png" alt="" width="44" height="44" class="sprite sprite-hero-seal" aria-hidden="true" />
+          </div>
+          <p class="landing-lead" data-i18n="landingLead"></p>
+        </div>
+
+        <div class="dropzone" id="dropzone" tabindex="0" role="button">
+          <input type="file" id="file-input-landing" accept=".dat,.json" />
+          <div class="dropzone-icon" id="dropzone-icon"></div>
+          <strong data-i18n="dropHeading">DROP YOUR SAVE FILE HERE</strong>
+          <span class="dropzone-sub" data-i18n="dropSub"></span>
+          <span class="dropzone-hint" data-i18n="dropClickHint"></span>
+        </div>
+
+        <div class="alert-box is-err" id="load-error" hidden></div>
+
+        <div class="starter-section">
+          <div class="section-divider"><span data-i18n="orStartSheet">OR START FROM A FRESH SHEET</span></div>
+          <div class="file-sheets-grid">
+            <button type="button" class="file-sheet-card is-gold" id="btn-start-deadgod">
+              <img src="https://cdn.jsdelivr.net/gh/Demorck/Isaac-save-manager@main/assets/gfx/achievements/637.png" alt="" width="40" height="40" class="sprite" aria-hidden="true" />
+              <span class="file-sheet-copy">
+                <strong data-i18n="sheetDeadGodTitle">DEAD GOD!</strong>
+                <span data-i18n="sheetDeadGodSub"></span>
+              </span>
+            </button>
+            <button type="button" class="file-sheet-card" id="btn-start-fresh-repplus">
+              <img src="https://cdn.jsdelivr.net/gh/Demorck/Isaac-save-manager@main/assets/gfx/characters/Isaac.png" alt="" width="40" height="40" class="sprite" aria-hidden="true" />
+              <span class="file-sheet-copy">
+                <strong data-i18n="sheetFreshRepPlusTitle">NEW FILE (REP+)</strong>
+                <span data-i18n="sheetFreshRepPlusSub"></span>
+              </span>
+            </button>
+            <button type="button" class="file-sheet-card" id="btn-start-fresh-rep">
+              <img src="https://cdn.jsdelivr.net/gh/Demorck/Isaac-save-manager@main/assets/gfx/items/collectibles/105.png" alt="" width="40" height="40" class="sprite" aria-hidden="true" />
+              <span class="file-sheet-copy">
+                <strong data-i18n="sheetFreshRepTitle">NEW FILE (REP 09R)</strong>
+                <span data-i18n="sheetFreshRepSub"></span>
+              </span>
+            </button>
+          </div>
+        </div>
+
+        <div class="landing-postit-showcase">
+          <div class="mini-postit-deco" id="landing-mini-postit" aria-hidden="true"></div>
+          <div class="showcase-copy">
+            <strong data-i18n="losslessTitle">Lossless binary parser</strong>
+            <p data-i18n="losslessDesc"></p>
+          </div>
+        </div>
+      </div>
+
+      <aside class="landing-aside">
+        <div class="paper-sheet aside-sheet">
+          <div class="panel-head">
+            <h2 class="panel-title" id="paths-title" data-i18n="pathsTitle">WHERE IS MY SAVE FILE?</h2>
+          </div>
+          <div class="path-list" id="save-paths"></div>
+          <div class="alert-box is-gold">
+            <strong data-i18n="steamCloudTitle">Heads up — Steam Cloud:</strong>
+            <span data-i18n="steamCloudNote"></span>
+          </div>
+        </div>
+      </aside>
+    </section>
+
+    <!-- ============ MAIN EDITOR WORKSPACE ============ -->
+    <section class="workspace" id="workspace-view" hidden>
+      <aside class="rail">
+        <div class="paper-sheet rail-sheet">
+          <nav class="rail-nav" id="rail-nav" aria-label="Save file sections"></nav>
+
+          <div class="rail-presets">
+            <div class="rail-presets-title" data-i18n="railShortcuts">QUICK ACTIONS</div>
+            <button type="button" class="btn btn-gold" id="preset-deadgod"></button>
+            <button type="button" class="btn" id="preset-chars"></button>
+            <button type="button" class="btn" id="preset-machines"></button>
+            <button type="button" class="btn btn-online" id="preset-convert"></button>
+            <button type="button" class="btn" id="preset-json-export"></button>
+          </div>
+        </div>
+      </aside>
+
+      <div class="paper-sheet editor-main">
+        <section class="view-pane is-active" data-view="overview" id="pane-overview"></section>
+        <section class="view-pane" data-view="unlocks" id="pane-unlocks"></section>
+        <section class="view-pane" data-view="postit" id="pane-postit"></section>
+        <section class="view-pane" data-view="achievements" id="pane-achievements"></section>
+        <section class="view-pane" data-view="items" id="pane-items"></section>
+        <section class="view-pane" data-view="challenges" id="pane-challenges"></section>
+        <section class="view-pane" data-view="stats" id="pane-stats"></section>
+        <section class="view-pane" data-view="bestiary" id="pane-bestiary"></section>
+        <section class="view-pane" data-view="world" id="pane-world"></section>
+        <section class="view-pane" data-view="binary" id="pane-binary"></section>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <span data-i18n="footerLeft"></span>
+    <span><a href="../" data-i18n="crumbTools">Daily Tools</a> · <a href="../../">Hakim Redjem</a></span>
+  </footer>
+
+  <div class="drop-veil" id="drop-veil" aria-hidden="true">
+    <div class="drop-veil-card">
+      <div class="dropzone-icon" id="drop-veil-icon"></div>
+      <strong data-i18n="dropVeilTitle">DROP SAVE FILE TO LOAD</strong>
+      <span data-i18n="dropVeilSub"></span>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
