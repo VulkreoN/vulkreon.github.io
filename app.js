@@ -1,7 +1,7 @@
 // Hakim Redjem — Interactive 3D Tokyo Portfolio Controller
 // Syncs the full-screen Three.js diorama, raycast waypoints, slide-over drawers & classic CV mode.
 
-import { createTokyoWorld } from "./world.js?v=3";
+import { createTokyoWorld } from "./world.js?v=12";
 
 const DATA = {
   nav: {
@@ -15,6 +15,10 @@ const DATA = {
     cvMode:     { fr: "Vue CV",         en: "CV View" },
     sceneMode:  { fr: "Vue 3D",         en: "3D View" },
   },
+  desk: {
+    lamp:  { fr: "Lampe", en: "Lamp" },
+    audio: { fr: "Pluie", en: "Rain" },
+  },
   hero: {
     role: {
       fr: "Développeur Full-Stack & IA · Toulouse · Dispo CDI",
@@ -24,14 +28,8 @@ const DATA = {
       fr: "J'aime autant descendre en Rust/WASM ou C++ que livrer un produit web complet en prod. Formé à EPITECH (dont un an à Tokyo), passé par la R&D IA chez Medinbox et le dev C#/.NET chez BPCE-IT.",
       en: "Equally comfortable writing Rust/WASM or C++ engines and shipping full web products to production. EPITECH graduate (including a year in Tokyo), previously AI R&D at Medinbox and C#/.NET at BPCE-IT.",
     },
-    cta_projects: { fr: "Voir les projets", en: "See projects" },
+    cta_projects: { fr: "Ouvrir l'ordi", en: "Open desktop" },
     cta_cv:       { fr: "Télécharger le CV", en: "Download CV" },
-  },
-  waypoints: {
-    projects:   { label: { fr: "Projets",        en: "Projects" },      tone: "coral" },
-    experience: { label: { fr: "Parcours",       en: "Experience" },    tone: "coral" },
-    stack:      { label: { fr: "Stack & Outils", en: "Stack & Tools" }, tone: "cyan" },
-    contact:    { label: { fr: "Contact",        en: "Contact" },       tone: "wisteria" },
   },
   projects: {
     title: { fr: "Projets", en: "Projects" },
@@ -267,6 +265,16 @@ let world = null;
 
 const currentTheme = () => (document.documentElement.dataset.theme === "light" ? "light" : "dark");
 
+let toastTimer = null;
+function showSceneToast(msg) {
+  const el = $("#scene-toast");
+  if (!el) return;
+  el.textContent = msg;
+  el.classList.add("is-show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove("is-show"), 2200);
+}
+
 // ---------- Render Station Drawer Contents ----------
 function renderProjectsHtml() {
   const P = DATA.projects;
@@ -386,10 +394,12 @@ function renderContactHtml() {
 }
 
 function renderDrawer() {
+  const backdrop = $("#os-backdrop");
   const drawer = $("#station-drawer");
   if (activeStation === "overview" || cvMode) {
+    backdrop.classList.remove("is-open");
+    backdrop.setAttribute("aria-hidden", "true");
     drawer.classList.remove("is-open");
-    drawer.setAttribute("aria-hidden", "true");
     document.body.classList.remove("has-drawer");
     return;
   }
@@ -400,7 +410,17 @@ function renderDrawer() {
     stack: DATA.stack.title,
     contact: DATA.contact.title,
   };
+  const paths = {
+    projects: "hakimOS — ~/projects",
+    experience: "hakimOS — ~/experience",
+    stack: "hakimOS — ~/stack-tools",
+    contact: "hakimOS — ~/contact",
+  };
   $("#drawer-title").textContent = loc(titles[activeStation], lang);
+  $("#os-path").textContent = paths[activeStation] || "hakimOS";
+
+  const now = new Date();
+  $("#os-clock").textContent = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
 
   const body = $("#drawer-body");
   if (activeStation === "projects") body.innerHTML = renderProjectsHtml();
@@ -409,8 +429,9 @@ function renderDrawer() {
   else if (activeStation === "contact") body.innerHTML = renderContactHtml();
 
   body.scrollTop = 0;
+  backdrop.classList.add("is-open");
+  backdrop.setAttribute("aria-hidden", "false");
   drawer.classList.add("is-open");
-  drawer.setAttribute("aria-hidden", "false");
   document.body.classList.add("has-drawer");
 }
 
@@ -463,50 +484,44 @@ function renderCvView() {
   `;
 }
 
-// ---------- Waypoints Layer ----------
-const waypointEls = new Map();
-let lastWaypoints = [];
-function buildWaypoints() {
-  const layer = $("#waypoints-layer");
-  layer.innerHTML = "";
-  waypointEls.clear();
-  for (const [id, cfg] of Object.entries(DATA.waypoints)) {
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = "waypoint-pin";
-    btn.dataset.station = id;
-    btn.dataset.tone = cfg.tone;
-    btn.innerHTML = `<span class="waypoint-dot" aria-hidden="true"></span><span>${esc(loc(cfg.label, lang))}</span>`;
-    layer.appendChild(btn);
-    waypointEls.set(id, btn);
-  }
-  if (lastWaypoints.length) positionWaypoints(lastWaypoints);
-}
-
-function positionWaypoints(list) {
-  lastWaypoints = list;
-  for (const item of list) {
-    const el = waypointEls.get(item.id);
-    if (!el) continue;
-    el.style.display = item.visible ? "inline-flex" : "none";
-    el.style.left = `${item.x.toFixed(1)}px`;
-    el.style.top = `${item.y.toFixed(1)}px`;
-  }
-}
-
 // ---------- Navigation & Mode State ----------
 function updateNavActive() {
   document.querySelectorAll("[data-station]").forEach((el) => {
-    if (el.classList.contains("nav-btn") || el.parentElement?.id === "mobile-dock") {
-      el.classList.toggle("is-active", !cvMode && el.dataset.station === activeStation);
+    const isActive = !cvMode && el.dataset.station === activeStation;
+    if (el.classList.contains("nav-btn") || el.classList.contains("os-tab") || el.parentElement?.id === "mobile-dock") {
+      el.classList.toggle("is-active", isActive);
+      if (el.classList.contains("os-tab")) {
+        if (isActive) el.setAttribute("aria-current", "page");
+        else el.removeAttribute("aria-current");
+      }
     }
   });
 }
 
+function syncOsClock() {
+  const el = $("#os-clock");
+  if (!el) return;
+  const now = new Date();
+  el.textContent = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
+}
+setInterval(() => {
+  if (activeStation !== "overview" && !cvMode) syncOsClock();
+}, 15000);
+
+function syncThemeColorMeta() {
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.setAttribute("content", currentTheme() === "light" ? "#ECEEF4" : "#161926");
+}
+
 function openStation(station) {
   if (cvMode) setCvMode(false);
+  const wasInComputer = activeStation !== "overview";
+  const goingToComputer = station !== "overview";
   activeStation = station;
-  if (world) world.setStation(station);
+  // Smoothly zoom camera only when entering/leaving the computer — switching tabs inside hakimOS keeps camera steady!
+  if (world && !(wasInComputer && goingToComputer)) {
+    world.setStation(goingToComputer ? "computer" : "overview");
+  }
   updateNavActive();
   renderDrawer();
 }
@@ -537,7 +552,9 @@ function renderAll() {
   document.title = lang === "fr"
     ? "Hakim Redjem — Développeur Full-Stack & IA"
     : "Hakim Redjem — Full-Stack & AI Developer";
-  $("#cv-link").href = lang === "fr" ? "CV_Hakim_REDJEM_Fullstack_IA_FR.pdf" : "CV_Hakim_REDJEM_Fullstack_AI_EN.pdf";
+  const cvFile = lang === "fr" ? "CV_Hakim_REDJEM_Fullstack_IA_FR.pdf" : "CV_Hakim_REDJEM_Fullstack_AI_EN.pdf";
+  $("#cv-link").href = cvFile;
+  $("#os-cv-link").href = cvFile;
 
   document.querySelectorAll("[data-i18n]").forEach((el) => {
     const v = byPath(el.dataset.i18n);
@@ -550,7 +567,7 @@ function renderAll() {
   });
 
   $("#btn-cv-mode").textContent = loc(cvMode ? DATA.nav.sceneMode : DATA.nav.cvMode, lang);
-  buildWaypoints();
+  if (world) world.setLang(lang);
   updateNavActive();
   renderDrawer();
   if (cvMode) renderCvView();
@@ -561,6 +578,7 @@ document.addEventListener("click", (e) => {
   const projBtn = e.target.closest("[data-open-proj]");
   if (projBtn) {
     activeProjectId = projBtn.dataset.openProj;
+    if (world) world.setProjectScreen(activeProjectId);
     $("#drawer-body").innerHTML = renderProjectsHtml();
     return;
   }
@@ -572,12 +590,42 @@ document.addEventListener("click", (e) => {
   }
 });
 
+// Sync 3D monitor & CRT preview on hover over projects in drawer
+document.addEventListener("pointerenter", (e) => {
+  if (e.pointerType !== "mouse") return;
+  const item = e.target.closest?.(".proj-item");
+  if (item && world) world.setProjectScreen(item.dataset.projId);
+}, true);
+
+// Minimal room controls (Desk Lamp & Lo-fi Rain Audio)
+$("#btn-lamp").addEventListener("click", () => {
+  if (!world) return;
+  const on = world.toggleLamp();
+  $("#btn-lamp").classList.toggle("is-on", on);
+  $("#btn-lamp").setAttribute("aria-pressed", String(on));
+  showSceneToast(on ? (lang === "fr" ? "Lampe allumée" : "Desk lamp ON") : (lang === "fr" ? "Lampe éteinte" : "Desk lamp OFF"));
+});
+$("#btn-lamp").classList.add("is-on");
+$("#btn-lamp").setAttribute("aria-pressed", "true");
+$("#btn-audio").setAttribute("aria-pressed", "false");
+
+$("#btn-audio").addEventListener("click", () => {
+  if (!world) return;
+  const playing = world.toggleAudio();
+  $("#btn-audio").classList.toggle("is-on", playing);
+  $("#btn-audio").setAttribute("aria-pressed", String(playing));
+  showSceneToast(playing ? (lang === "fr" ? "Ambiance pluie Lo-fi ON" : "Lo-fi rain ambiance ON") : (lang === "fr" ? "Audio coupé" : "Audio muted"));
+});
+
 $("#btn-home").addEventListener("click", () => {
   if (cvMode) setCvMode(false);
   openStation("overview");
 });
 
 $("#btn-drawer-close").addEventListener("click", () => openStation("overview"));
+$("#os-backdrop").addEventListener("click", (e) => {
+  if (e.target === $("#os-backdrop")) openStation("overview");
+});
 $("#btn-cv-mode").addEventListener("click", () => setCvMode(!cvMode));
 
 // Mobile bottom-sheet swipe-down to close cleanly
@@ -609,7 +657,7 @@ $("#theme-toggle").addEventListener("click", () => {
   const next = currentTheme() === "dark" ? "light" : "dark";
   document.documentElement.dataset.theme = next;
   try { localStorage.setItem("theme", next); } catch {}
-  if (world) world.setTheme(next);
+  syncThemeColorMeta();
 });
 
 window.addEventListener("keydown", (e) => {
@@ -620,38 +668,44 @@ window.addEventListener("keydown", (e) => {
 
 // ---------- Boot ----------
 document.body.classList.add("is-3d-mode");
+syncThemeColorMeta();
 renderAll();
 
 const canvas = $("#world-canvas");
 const loaderEl = $("#world-loader");
 const loaderFill = $("#loader-fill");
-const loaderPct = $("#loader-pct");
 
 world = canvas ? createTokyoWorld(canvas, {
-  initialTheme: currentTheme(),
+  initialLang: lang,
   onSelectStation: (st) => {
     activeStation = st;
     updateNavActive();
     renderDrawer();
   },
-  onHoverStation: (st) => {
-    for (const [id, el] of waypointEls.entries()) {
-      el.classList.toggle("is-hovered", id === st);
+  onProjectChange: (projId) => {
+    activeProjectId = projId;
+  },
+  onInteract: (ev) => {
+    if (ev.type === "lamp") {
+      $("#btn-lamp").classList.toggle("is-on", ev.on);
+      $("#btn-lamp").setAttribute("aria-pressed", String(ev.on));
+      showSceneToast(ev.on ? (lang === "fr" ? "Lampe allumée" : "Desk lamp ON") : (lang === "fr" ? "Lampe éteinte" : "Desk lamp OFF"));
+    } else if (ev.type === "audio") {
+      $("#btn-audio").classList.toggle("is-on", ev.on);
+      $("#btn-audio").setAttribute("aria-pressed", String(ev.on));
+      showSceneToast(ev.on ? (lang === "fr" ? "Ambiance pluie Lo-fi ON" : "Lo-fi rain ambiance ON") : (lang === "fr" ? "Audio coupé" : "Audio muted"));
+    } else if (ev.type === "clock") {
+      showSceneToast(ev.zone === "tokyo" ? "Horloge : Tokyo (JST UTC+9)" : (lang === "fr" ? "Horloge : Heure locale" : "Clock: Local time"));
+    } else if (ev.type === "keyboard") {
+      showSceneToast("hakimOS $ cargo run --release");
     }
   },
-  onWaypointsFrame: positionWaypoints,
   onLoadProgress: (pct) => {
     if (loaderFill) loaderFill.style.width = `${pct}%`;
-    if (loaderPct) loaderPct.textContent = `${pct}%`;
   },
   onLoadReady: () => {
     if (loaderFill) loaderFill.style.width = "100%";
-    if (loaderPct) loaderPct.textContent = "100%";
     if (loaderEl) loaderEl.classList.add("is-done");
-  },
-  onLoadError: () => {
-    if (loaderEl) loaderEl.classList.add("is-done");
-    setCvMode(true);
   },
 }) : null;
 
