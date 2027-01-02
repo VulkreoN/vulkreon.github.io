@@ -1,15 +1,17 @@
 // Hakim Redjem — Interactive 3D Tokyo Portfolio Controller
 // Syncs the full-screen Three.js diorama, raycast waypoints, slide-over drawers & classic CV mode.
 
-import { createTokyoWorld } from "./world.js?v=2";
+import { createTokyoWorld } from "./world.js?v=3";
 
 const DATA = {
   nav: {
     projects:   { fr: "Projets",        en: "Projects" },
     experience: { fr: "Parcours",       en: "Experience" },
     stack:      { fr: "Stack & Outils", en: "Stack & Tools" },
+    stackShort: { fr: "Stack",          en: "Stack" },
     contact:    { fr: "Contact",        en: "Contact" },
     tools:      { fr: "Daily Tools",    en: "Daily Tools" },
+    toolsShort: { fr: "Tools",          en: "Tools" },
     cvMode:     { fr: "Vue CV",         en: "CV View" },
     sceneMode:  { fr: "Vue 3D",         en: "3D View" },
   },
@@ -577,6 +579,23 @@ $("#btn-home").addEventListener("click", () => {
 
 $("#btn-drawer-close").addEventListener("click", () => openStation("overview"));
 $("#btn-cv-mode").addEventListener("click", () => setCvMode(!cvMode));
+
+// Mobile bottom-sheet swipe-down to close cleanly
+(() => {
+  const head = $("#drawer-head");
+  const drawer = $("#station-drawer");
+  if (!head || !drawer) return;
+  let startY = null;
+  head.addEventListener("touchstart", (e) => {
+    if (e.touches.length === 1) startY = e.touches[0].clientY;
+  }, { passive: true });
+  head.addEventListener("touchend", (e) => {
+    if (startY === null) return;
+    const dy = (e.changedTouches[0]?.clientY ?? startY) - startY;
+    startY = null;
+    if (dy > 48 && activeStation !== "overview") openStation("overview");
+  }, { passive: true });
+})();
 
 document.querySelectorAll(".lang button").forEach((b) => {
   b.addEventListener("click", () => {

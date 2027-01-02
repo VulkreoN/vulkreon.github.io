@@ -111,11 +111,13 @@ const CAM_PRESETS = {
 };
 
 const CAM_PRESETS_MOBILE = {
-  overview:   { pos: new THREE.Vector3(5.8,  3.8,  9.2),  target: new THREE.Vector3(0.0,  1.95, 0.0) },
-  projects:   { pos: new THREE.Vector3(-0.15, 1.8, 5.6),  target: new THREE.Vector3(-0.3, 1.35, 1.1) },
-  experience: { pos: new THREE.Vector3(5.6,  2.0,  4.4),  target: new THREE.Vector3(1.7,  1.2,  0.8) },
-  stack:      { pos: new THREE.Vector3(2.8,  5.2,  5.2),  target: new THREE.Vector3(-0.1, 3.4,  0.2) },
-  contact:    { pos: new THREE.Vector3(-5.4, 2.7,  4.8),  target: new THREE.Vector3(-2.0, 2.0,  0.6) },
+  // Lower target.y pushes the diorama into the upper 55% of portrait screens, above the hero HUD & dock.
+  overview:   { pos: new THREE.Vector3(6.6,  4.1,  10.6), target: new THREE.Vector3(0.0,  1.05, 0.0) },
+  // Station targets sit lower so the focal corner stays clearly visible in the top window above the bottom sheet.
+  projects:   { pos: new THREE.Vector3(0.15, 1.85, 6.8),  target: new THREE.Vector3(-0.25, 0.25, 1.2) },
+  experience: { pos: new THREE.Vector3(6.6,  2.1,  5.0),  target: new THREE.Vector3(1.8,   0.1,  0.85) },
+  stack:      { pos: new THREE.Vector3(3.6,  5.35, 6.2),  target: new THREE.Vector3(-0.1,  2.25, 0.25) },
+  contact:    { pos: new THREE.Vector3(-6.4, 2.75, 5.4),  target: new THREE.Vector3(-2.0,  0.85, 0.6) },
 };
 
 function makeGlowSpriteTexture() {
@@ -156,9 +158,10 @@ export function createTokyoWorld(canvas, {
   }
 
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const isMobile = () => window.innerWidth < 900;
+  const isMobile = () => window.innerWidth <= 860;
+  const isPortrait = () => window.innerHeight > window.innerWidth;
 
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isMobile() ? 1.5 : 2));
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -168,15 +171,15 @@ export function createTokyoWorld(canvas, {
   scene.fog = new THREE.FogExp2(THEMES.dark.fogColor, THEMES.dark.fogDensity);
 
   const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 120);
-  const startPreset = isMobile() ? CAM_PRESETS_MOBILE.overview : CAM_PRESETS.overview;
-  camera.position.copy(startPreset.pos).multiplyScalar(1.22); // subtle cinematic intro glide-in
+  const startPreset = (isMobile() && isPortrait()) ? CAM_PRESETS_MOBILE.overview : CAM_PRESETS.overview;
+  camera.position.copy(startPreset.pos).multiplyScalar(1.2); // subtle cinematic intro glide-in
 
   const controls = new OrbitControls(camera, canvas);
   controls.enableDamping = true;
   controls.dampingFactor = 0.055;
   controls.enablePan = false;
-  controls.minDistance = 3.8;
-  controls.maxDistance = 14.5;
+  controls.minDistance = 4.0;
+  controls.maxDistance = 16.5;
   controls.minPolarAngle = 0.25;
   controls.maxPolarAngle = Math.PI * 0.482; // stay cleanly above the wet mirror surface
   controls.target.copy(startPreset.target);
@@ -258,7 +261,8 @@ export function createTokyoWorld(canvas, {
   const dirLight = new THREE.DirectionalLight(THEMES.dark.dirColor, THEMES.dark.dirInt);
   dirLight.position.set(...THEMES.dark.dirPos);
   dirLight.castShadow = true;
-  dirLight.shadow.mapSize.set(2048, 2048);
+  const shadowRes = isMobile() ? 1024 : 2048;
+  dirLight.shadow.mapSize.set(shadowRes, shadowRes);
   dirLight.shadow.camera.near = 1.5;
   dirLight.shadow.camera.far = 26;
   const sd = 5.4;
@@ -294,10 +298,11 @@ export function createTokyoWorld(canvas, {
 
   // ---------- 3. Real-Time Planar Wet Mirror Floor (Reflector) + Radial Fog Glaze + Ripples ----------
   const mirrorGeo = new THREE.CircleGeometry(13, 64);
+  const mirrorCap = isMobile() ? 512 : 1024;
   const mirror = new Reflector(mirrorGeo, {
     clipBias: 0.004,
-    textureWidth: Math.min(1024, Math.floor(window.innerWidth * 0.75)),
-    textureHeight: Math.min(1024, Math.floor(window.innerHeight * 0.75)),
+    textureWidth: Math.min(mirrorCap, Math.floor(window.innerWidth * 0.75)),
+    textureHeight: Math.min(mirrorCap, Math.floor(window.innerHeight * 0.75)),
     color: 0x9aa8cc,
   });
   mirror.rotation.x = -Math.PI / 2;
@@ -610,7 +615,7 @@ export function createTokyoWorld(canvas, {
 
   function flyTo(station, duration = 0.85) {
     activeStation = station in CAM_PRESETS ? station : "overview";
-    const bank = isMobile() ? CAM_PRESETS_MOBILE : CAM_PRESETS;
+    const bank = (isMobile() && isPortrait()) ? CAM_PRESETS_MOBILE : CAM_PRESETS;
     const preset = bank[activeStation];
 
     if (reducedMotion) {
@@ -749,14 +754,25 @@ export function createTokyoWorld(canvas, {
   }
 
   // ---------- 10. Resize, Waypoint Projection & Animation Loop ----------
+  let lastMobileLayout = isMobile() && isPortrait();
   function resize() {
     const w = Math.max(1, window.innerWidth);
     const h = Math.max(1, window.innerHeight);
+    const aspect = w / h;
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isMobile() ? 1.5 : 2));
     renderer.setSize(w, h, false);
     composer.setSize(w, h);
     bloomPass.resolution.set(w, h);
-    camera.aspect = w / h;
+    camera.aspect = aspect;
+    // Widen FOV gracefully on portrait screens so the full diorama stays cleanly framed horizontally
+    camera.fov = aspect < 0.85 ? Math.min(54, Math.round(38 / Math.pow(aspect, 0.34))) : 38;
     camera.updateProjectionMatrix();
+
+    const nowMobileLayout = isMobile() && isPortrait();
+    if (nowMobileLayout !== lastMobileLayout) {
+      lastMobileLayout = nowMobileLayout;
+      flyTo(activeStation, 0.4);
+    }
     if (reducedMotion) renderOnce();
   }
   window.addEventListener("resize", resize);
@@ -768,12 +784,15 @@ export function createTokyoWorld(canvas, {
   function emitWaypoints() {
     const w = window.innerWidth;
     const h = window.innerHeight;
+    if (isMobile()) return; // Mobile uses the dedicated bottom dock + direct tap on the 3D scene
     const list = STATIONS.map((st) => {
       projVec.copy(st.anchor).project(camera);
+      const rawX = (projVec.x * 0.5 + 0.5) * w;
+      const rawY = (-projVec.y * 0.5 + 0.5) * h;
       return {
         id: st.id,
-        x: (projVec.x * 0.5 + 0.5) * w,
-        y: (-projVec.y * 0.5 + 0.5) * h,
+        x: Math.max(76, Math.min(w - 76, rawX)),
+        y: Math.max(76, Math.min(h - 76, rawY)),
         visible: projVec.z < 1 && projVec.z > -1,
       };
     });

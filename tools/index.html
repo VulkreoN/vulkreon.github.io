@@ -2,14 +2,14 @@
 <html lang="fr" data-theme="dark">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>Daily Tools — Hakim Redjem</title>
   <meta name="description" content="18 outils web dans le navigateur : PDF, filigrane, images, vidéo Discord, audio, micro, OCR, CSV/Excel, Markdown, ZIP, Devpad, SQLite, Mermaid, QR Code et éditeur Isaac Repentance+." />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Familjen+Grotesk:wght@500;600;700&family=Hanken+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
   <script>(function(){try{var th=localStorage.getItem("theme");if(th==="dark"||th==="light")document.documentElement.dataset.theme=th;}catch(e){}})();</script>
-  <link rel="stylesheet" href="shared.css?v=2" />
+  <link rel="stylesheet" href="shared.css?v=4" />
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='3' fill='%23161926'/><rect x='22' y='6' width='4' height='4' fill='%23FF6E54'/><text x='14' y='23' font-family='sans-serif' font-weight='700' font-size='18' text-anchor='middle' fill='%23F2EFE9'>H</text></svg>" />
   <style>
     .hub-head {
@@ -20,13 +20,14 @@
       flex-wrap: wrap;
       padding-bottom: 22px;
       border-bottom: 1px solid var(--line-strong);
+      min-width: 0;
     }
-    .hub-head-copy { display: grid; gap: 6px; }
+    .hub-head-copy { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; min-width: 0; }
     .hub-head h1 {
       font-family: var(--font-display);
       font-weight: 700;
       letter-spacing: -0.038em;
-      font-size: clamp(36px, 5vw, 60px);
+      font-size: clamp(32px, 6.5vw, 60px);
       line-height: 0.95;
     }
     .hub-head p { color: var(--ink-2); font-size: 16px; max-width: 52ch; }
@@ -42,15 +43,20 @@
       justify-content: space-between;
       gap: 12px;
       flex-wrap: wrap;
+      min-width: 0;
+      width: 100%;
     }
     .hub-search {
       flex: 1 1 260px;
       max-width: 360px;
+      min-width: 0;
     }
     .hub-cats {
       display: flex;
       flex-wrap: wrap;
       gap: 6px;
+      min-width: 0;
+      max-width: 100%;
     }
     .cat-btn {
       padding: 6px 12px;
@@ -61,18 +67,21 @@
       font-size: 12px;
       font-weight: 500;
       color: var(--ink-2);
+      white-space: nowrap;
+      flex: 0 0 auto;
       transition: background-color 140ms var(--ease), border-color 140ms var(--ease), color 140ms var(--ease);
     }
     .cat-btn:hover { border-color: var(--wisteria); color: var(--ink); }
     .cat-btn.is-active { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 
-    .cat-group { display: grid; gap: 12px; }
+    .cat-group { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; min-width: 0; }
     .cat-group[hidden] { display: none; }
     .cat-head {
       display: flex;
       align-items: center;
       gap: 10px;
       padding-top: 8px;
+      min-width: 0;
     }
     .cat-swatch {
       width: 9px;
@@ -92,8 +101,9 @@
 
     .tool-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+      grid-template-columns: repeat(auto-fill, minmax(min(100%, 270px), 1fr));
       gap: 12px;
+      min-width: 0;
     }
     .tool-card {
       background: var(--surface);
@@ -103,6 +113,7 @@
       display: flex;
       flex-direction: column;
       gap: 8px;
+      min-width: 0;
       transition: transform 160ms var(--ease), border-color 140ms var(--ease), background-color 140ms var(--ease);
     }
     @media (hover: hover) and (pointer: fine) {
@@ -158,6 +169,35 @@
       border-radius: var(--r-sm);
       text-align: center;
       color: var(--ink-2);
+    }
+
+    @media (max-width: 640px) {
+      .hub-head {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 8px;
+        padding-bottom: 16px;
+      }
+      .hub-head p { font-size: 14.5px; }
+      .hub-controls {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        gap: 10px;
+      }
+      .hub-search { width: 100%; max-width: none; }
+      .hub-cats {
+        width: 100%;
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+        scrollbar-width: none;
+        padding-bottom: 2px;
+      }
+      .hub-cats::-webkit-scrollbar { display: none; }
+      .tool-grid { grid-template-columns: minmax(0, 1fr); }
+      .tool-card { padding: 15px 15px 14px; }
+      .tool-card h3 { font-size: 17.5px; }
+      .tool-card p { font-size: 14px; }
     }
   </style>
 </head>
