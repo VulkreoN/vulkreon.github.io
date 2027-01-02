@@ -1,360 +1,582 @@
-// Hakim Redjem — portfolio v4
-// Bilingual content + rendering. No build step: plain script for GitHub Pages.
+// Hakim Redjem — Interactive 3D Tokyo Portfolio Controller
+// Syncs the full-screen Three.js diorama, raycast waypoints, slide-over drawers & classic CV mode.
 
-const I18N = {
+import { createTokyoWorld } from "./world.js?v=2";
+
+const DATA = {
   nav: {
-    experience: { fr: "Expériences", en: "Experience" },
-    projects:   { fr: "Projets",     en: "Projects" },
-    skills:     { fr: "Compétences", en: "Skills" },
-    education:  { fr: "Formation",   en: "Education" },
-    contact:    { fr: "Me contacter", en: "Contact me" },
+    projects:   { fr: "Projets",        en: "Projects" },
+    experience: { fr: "Parcours",       en: "Experience" },
+    stack:      { fr: "Stack & Outils", en: "Stack & Tools" },
+    contact:    { fr: "Contact",        en: "Contact" },
+    tools:      { fr: "Daily Tools",    en: "Daily Tools" },
+    cvMode:     { fr: "Vue CV",         en: "CV View" },
+    sceneMode:  { fr: "Vue 3D",         en: "3D View" },
   },
   hero: {
-    available:    { fr: "Disponible immédiatement — recherche un CDI", en: "Available now — looking for a permanent role" },
-    role:         { fr: "Développeur <em>Full-Stack / IA</em>, Toulouse.", en: "<em>Full-Stack / AI</em> developer, Toulouse." },
-    pitch:        {
-      fr: "Formé à EPITECH, passé par la R&D IA (Medinbox) et le développement full-stack (BPCE-IT). Je construis des applications de bout en bout, au plus près des équipes métier.",
-      en: "Trained at EPITECH, with experience in AI R&D (Medinbox) and full-stack development (BPCE-IT). I build applications end to end, working closely with business teams.",
+    role: {
+      fr: "Développeur Full-Stack & IA · Toulouse · Dispo CDI",
+      en: "Full-Stack & AI Developer · Toulouse · Open to full-time",
     },
-    cta_projects: { fr: "Voir mes projets", en: "See my projects" },
-    cta_cv:       { fr: "Télécharger le CV", en: "Download résumé" },
+    intro: {
+      fr: "J'aime autant descendre en Rust/WASM ou C++ que livrer un produit web complet en prod. Formé à EPITECH (dont un an à Tokyo), passé par la R&D IA chez Medinbox et le dev C#/.NET chez BPCE-IT.",
+      en: "Equally comfortable writing Rust/WASM or C++ engines and shipping full web products to production. EPITECH graduate (including a year in Tokyo), previously AI R&D at Medinbox and C#/.NET at BPCE-IT.",
+    },
+    cta_projects: { fr: "Voir les projets", en: "See projects" },
+    cta_cv:       { fr: "Télécharger le CV", en: "Download CV" },
   },
-  bento: {
-    location_label: { fr: "Basé à", en: "Based in" },
-    location_sub:   { fr: "Permis B, véhiculé", en: "Driving licence, own car" },
-    stack_label:    { fr: "Stack du quotidien", en: "Everyday stack" },
-    langs_label:    { fr: "Langues parlées", en: "Spoken languages" },
-    fr: { fr: "Français", en: "French" }, fr_level: { fr: "natif", en: "native" },
-    en: { fr: "Anglais",  en: "English" },
-    es: { fr: "Espagnol", en: "Spanish" },
-    ja: { fr: "Japonais", en: "Japanese" }, ja_level: { fr: "conversationnel", en: "conversational" },
-    mob_label: { fr: "Mobilité", en: "Mobility" },
-    mob_value: { fr: "Partout", en: "Anywhere" },
-    mob_sub:   { fr: "sur site, hybride ou full remote — prêt à déménager", en: "on-site, hybrid or fully remote — happy to relocate" },
-    ai_label:  { fr: "IA appliquée", en: "Applied AI" },
-    ai_value:  { fr: "Whisper fine-tuné", en: "Fine-tuned Whisper" },
-    ai_sub:    { fr: "pipeline présenté à l'ARCH Symposium 2024", en: "pipeline presented at ARCH Symposium 2024" },
-    cg_value:  { fr: "Mentions « Honneurs »", en: "Honours distinctions" },
-  },
-  experience: {
-    title: { fr: "Expériences", en: "Experience" },
-    lead:  { fr: "Trois expériences, trois contextes : R&D IA en santé, enseignement, et outillage interne dans la banque.", en: "Three roles, three contexts: AI R&D in healthcare, teaching, and internal tooling in banking." },
-    items: [
-      {
-        company: "Medinbox, Toulouse",
-        period: { fr: "Avril – août 2023", en: "April – August 2023" },
-        role:   { fr: "Stagiaire R&D Intelligence Artificielle", en: "AI Research & Development Intern" },
-        bullets: {
-          fr: [
-            "Conception d'un pipeline Python (PyTorch, fine-tuning du modèle Whisper) pour transcrire et indexer automatiquement des vidéos médicales et réduire le travail manuel.",
-            "Développement full-stack de l'interface web (ASP.NET / Angular) qui expose le pipeline, service conteneurisé avec Docker.",
-            "Intégration d'un chatbot spécialisé à l'interface, présenté à l'ARCH Symposium 2024.",
-            "Travail en équipe : revues de code, suivi des tickets GitLab.",
-          ],
-          en: [
-            "Built a Python pipeline (PyTorch, fine-tuning of Whisper) to automatically transcribe and index medical videos and cut down on manual work.",
-            "Developed the full-stack web interface (ASP.NET / Angular) exposing the pipeline, with the service running in Docker.",
-            "Added a specialised chatbot to the interface, presented at the ARCH Symposium 2024.",
-            "Team work with code reviews and GitLab issue tracking.",
-          ],
-        },
-        tags: ["Python", "PyTorch", "Whisper", "ASP.NET", "Angular", "Docker"],
-      },
-      {
-        company: "ISEG, Toulouse",
-        period: { fr: "Mars – avril 2023", en: "March – April 2023" },
-        role:   { fr: "Formateur développement web", en: "Web development instructor" },
-        bullets: {
-          fr: ["Encadrement d'un groupe d'étudiants pendant un code camp intensif (HTML, CSS, PHP, SQL) jusqu'à la livraison de leur propre plateforme e-commerce."],
-          en: ["Supervised a group of students during an intensive code camp (HTML, CSS, PHP, SQL) until they delivered their own e-commerce platform."],
-        },
-        tags: ["HTML", "CSS", "PHP", "SQL"],
-      },
-      {
-        company: "BPCE-IT, Toulouse",
-        period: { fr: "Juillet – décembre 2021", en: "July – December 2021" },
-        role:   { fr: "Stagiaire développeur Full-Stack C#", en: "Full-Stack C# Developer Intern" },
-        bullets: {
-          fr: [
-            "Développement en autonomie de l'outil interne « Power10 » (C# / .NET), utilisé par le support IT niveau 1 et 2.",
-            "Intégration des API ServiceNow, AirWatch, Windows AD et SharePoint ; échanges avec les utilisateurs pour recueillir leurs besoins.",
-            "Rédaction des documentations technique et utilisateur.",
-          ],
-          en: [
-            "Developed the internal tool “Power10” (C# / .NET) on my own; used daily by level 1 and 2 IT support.",
-            "Integrated the ServiceNow, AirWatch, Windows AD and SharePoint APIs; gathered requirements directly from users.",
-            "Wrote the technical and user documentation.",
-          ],
-        },
-        tags: ["C#", ".NET", "WPF", "ServiceNow", "SharePoint"],
-      },
-    ],
+  waypoints: {
+    projects:   { label: { fr: "Projets",        en: "Projects" },      tone: "coral" },
+    experience: { label: { fr: "Parcours",       en: "Experience" },    tone: "coral" },
+    stack:      { label: { fr: "Stack & Outils", en: "Stack & Tools" }, tone: "cyan" },
+    contact:    { label: { fr: "Contact",        en: "Contact" },       tone: "wisteria" },
   },
   projects: {
     title: { fr: "Projets", en: "Projects" },
-    lead:  { fr: "Du produit en production aux projets d'école qui m'ont appris le bas niveau.", en: "From a product in production to the school projects that taught me the low-level stuff." },
-    live:  { fr: "En production", en: "In production" },
-    visit: { fr: "Voir le site", en: "Visit the site" },
-    code:  { fr: "Code source", en: "Source code" },
-    video: { fr: "Vidéo", en: "Video" },
+    links: {
+      visit: { fr: "Voir le site",   en: "Open live" },
+      code:  { fr: "Code source",    en: "Source code" },
+      video: { fr: "Démo vidéo",     en: "Video demo" },
+      tool:  { fr: "Ouvrir l'outil", en: "Open tool" },
+    },
     items: [
       {
-        name: "MyDexPoGo", year: "2026", featured: true, badge: "live",
+        id: "mydexpogo",
+        name: "MyDexPoGo",
+        year: "2026",
+        status: { fr: "En prod", en: "Live" },
         desc: {
-          fr: "PWA Pokémon GO (collections partageables temps réel via SSE/Web Push, pipeline d'événements multi-sources) doublée d'une arène PvP 1v1/3v3 jouable en temps réel contre une IA maison : moteur Rust zéro dépendance compilé en WebAssembly (Web Worker), entraîné par self-play AlphaZero (DUCT/PUCT), méta 3v3 simulée sur 5M+ combats et solveur tournoi Show 6 / Pick 3 (Nash 20×20, 26M+ matchs). Monorepo TypeScript déployable via Docker ou Kubernetes / ArgoCD.",
-          en: "Pokémon GO PWA (real-time shareable collections over SSE/Web Push, multi-source event pipeline) paired with a live 1v1/3v3 PvP arena against a custom AI: zero-dependency Rust engine compiled to WebAssembly (Web Worker), AlphaZero (DUCT/PUCT) self-play training, 3v3 meta simulated over 5M+ battles, and a Show 6 / Pick 3 tournament solver (20×20 Nash, 26M+ games). TypeScript monorepo deployable with Docker or Kubernetes / ArgoCD.",
+          fr: "PWA Pokémon GO avec collections partagées en temps réel (SSE, Web Push) et arène PvP 1v1 / 3v3 contre une IA maison. Moteur de combat écrit en Rust sans dépendance, compilé en WebAssembly (Web Worker), entraîné en self-play AlphaZero (DUCT/PUCT) sur 5M+ combats 3v3 + solveur tournoi Show 6 / Pick 3 (Nash 20×20 sur 26M+ matchs).",
+          en: "Pokémon GO PWA with real-time shared collections (SSE, Web Push) and a live 1v1 / 3v3 PvP arena against a custom AI. Zero-dependency Rust battle engine compiled to WebAssembly (Web Worker), trained via AlphaZero self-play (DUCT/PUCT) over 5M+ 3v3 battles + Show 6 / Pick 3 tournament solver (20×20 Nash over 26M+ games).",
         },
-        tags: ["TypeScript", "React", "Hono", "PostgreSQL", "Rust", "WebAssembly", "PWA", "Docker", "Kubernetes"],
-        links: [{ kind: "visit", href: "https://pogo.remynln.fr" }, { kind: "code", href: "https://github.com/VulkreoN/pokedex-GO" }],
-        arch: "mydexpogo",
+        spec: {
+          fr: "React 19 PWA + Worker WASM (Rust) ↕ Hono / Drizzle / PostgreSQL 17 · Docker, Kubernetes, ArgoCD",
+          en: "React 19 PWA + WASM Worker (Rust) ↕ Hono / Drizzle / PostgreSQL 17 · Docker, Kubernetes, ArgoCD",
+        },
+        tech: ["TypeScript", "React", "Hono", "PostgreSQL", "Rust", "WebAssembly", "Docker", "Kubernetes"],
+        links: [
+          { kind: "visit", href: "https://pogo.remynln.fr" },
+          { kind: "code", href: "https://github.com/VulkreoN/pokedex-GO" },
+        ],
       },
       {
-        name: "EVA Scrim Manager", year: "2025 – 2026", featured: true, badge: "live",
+        id: "evascrim",
+        name: "EVA Scrim Manager",
+        year: "2025 – 2026",
+        status: { fr: "En prod", en: "Live" },
         desc: {
-          fr: "Plateforme multi-tenant pour les communautés EVA France : un bot Discord (slash commands, annonces, auto-modération, rappels) et un dashboard web React + API Express, le tout derrière une authentification Discord OAuth2. Chaque salle a son sous-domaine et sa base de données isolée, servis par une seule instance déployée via Docker vers un registry.",
-          en: "Multi-tenant platform for EVA France communities: a Discord bot (slash commands, announcements, auto-mod, reminders) plus a React dashboard with an Express API, all behind Discord OAuth2. Each arena gets its own subdomain and isolated database, served by a single instance deployed through Docker to a registry.",
+          fr: "Plateforme multi-tenant utilisée par les communautés des salles VR EVA France pour organiser leurs matchs : bot Discord (slash commands, annonces, rappels, auto-modération) + dashboard React et API Express derrière Discord OAuth2. Une seule instance Docker sert chaque salle via DNS wildcard avec sa base MongoDB isolée.",
+          en: "Multi-tenant platform built for EVA France VR arena communities to run scrims: Discord bot (slash commands, announcements, reminders, moderation) plus a React dashboard and Express API behind Discord OAuth2. One Docker instance serves every arena via wildcard DNS with its own isolated MongoDB database.",
         },
-        tags: ["TypeScript", "Node.js", "Express", "React", "MongoDB", "Discord.js", "OAuth2", "Docker"],
+        spec: {
+          fr: "*.evascrim.com (DNS wildcard) → Instance unique Express + Discord.js → 1 MongoDB par salle",
+          en: "*.evascrim.com (wildcard DNS) → Single Express + Discord.js instance → 1 isolated MongoDB per arena",
+        },
+        tech: ["TypeScript", "Node.js", "Express", "React", "MongoDB", "Discord.js", "OAuth2", "Docker"],
         links: [{ kind: "visit", href: "https://toulouse.evascrim.com" }],
-        arch: "evascrim",
       },
       {
-        name: "Job Tracker", year: "2025", wide: true,
+        id: "isaac",
+        name: "Isaac Rep+ Save Editor",
+        year: "2026",
+        status: { fr: "En ligne", en: "Online" },
+        badgeTone: "is-cyan",
         desc: {
-          fr: "Suivi de candidatures en Angular 20 + API .NET, base PostgreSQL, le tout orchestré avec Docker Compose derrière un reverse proxy nginx.",
-          en: "Job application tracker built with Angular 20 and a .NET API over PostgreSQL, orchestrated with Docker Compose behind an nginx reverse proxy.",
+          fr: "Éditeur binaire lossless pour The Binding of Isaac: Repentance+ (ISAACNGSAVE10R et 09R) directement dans le navigateur. Parse et re-signe les 12 blocs + CRC32 Nicalis octet par octet, avec cohérence des boss, 34 Post-It, 641 secrets et 719 objets.",
+          en: "Lossless binary editor for The Binding of Isaac: Repentance+ saves (ISAACNGSAVE10R and 09R) directly in the browser. Parses and re-signs all 12 chunks + Nicalis CRC32 byte-for-byte, with boss progression coherence, 34 Post-It notes, 641 secrets and 719 collectibles.",
         },
-        tags: ["Angular", ".NET", "PostgreSQL", "Docker", "nginx"],
-        links: [],
+        spec: {
+          fr: "DataView ES modules · 12 chunks + CRC32 Nicalis · Conversion 10R ↔ 09R · Zéro backend",
+          en: "ES module DataView parser · 12 chunks + Nicalis CRC32 · 10R ↔ 09R conversion · Zero backend",
+        },
+        tech: ["JavaScript", "Binary DataView", "CRC32", "HTML / CSS"],
+        links: [{ kind: "tool", href: "tools/isaac/", internal: true }],
       },
       {
-        name: "AREA", year: "2023", wide: true,
+        id: "hololens",
+        name: "Laval Game Jam",
+        year: "2022",
+        status: { fr: "1ᵉʳ prix", en: "1st prize" },
+        badgeTone: "is-wisteria",
         desc: {
-          fr: "Architecture microservices conteneurisée avec un moteur de triggers / actions entre services tiers (Spotify, GitHub…). Projet EPITECH.",
-          en: "Containerised microservices architecture with a trigger / action engine connecting third-party services (Spotify, GitHub…). EPITECH project.",
+          fr: "RPG en réalité mixte sur HoloLens 2 monté en 48h autour de l'accessibilité : les sorts se lancent au regard, aux gestes ou à la voix sans manette.",
+          en: "Mixed-reality RPG for HoloLens 2 built in 48 hours around accessibility: cast spells using eye gaze, hand gestures, or voice with no controller.",
         },
-        tags: ["TypeScript", "Express", "React", "MongoDB", "Docker"],
-        links: [{ kind: "code", href: "https://github.com/VulkreoN/Area" }],
+        tech: ["Unity", "C#", "HoloLens 2", "MRTK"],
+        links: [
+          { kind: "code", href: "https://github.com/VulkreoN/Laval-Game-Jam" },
+          { kind: "video", href: "https://youtu.be/0iO2uH7ddG0" },
+        ],
       },
       {
-        name: "Laval Game Jam", year: "2022", badge: "award",
+        id: "rtype",
+        name: "R-Type",
+        year: "2022",
         desc: {
-          fr: "RPG en réalité mixte sur HoloLens 2, développé en 48 h sur le thème de l'accessibilité : sorts lancés au regard, aux gestes et à la voix. 1ᵉʳ prix.",
-          en: "Mixed-reality RPG on HoloLens 2 built in 48 h on the theme of accessibility: spells cast with gaze, gestures and voice. 1st prize.",
+          fr: "Shoot'em up coopératif à 4 joueurs en C++ : moteur ECS codé de zéro et protocole réseau UDP maison.",
+          en: "Four-player co-op shoot-em-up in C++ built on a custom ECS engine and raw UDP networking protocol.",
         },
-        tags: ["Unity", "C#", "HoloLens 2", "MRTK"],
-        links: [{ kind: "code", href: "https://github.com/VulkreoN/Laval-Game-Jam" }, { kind: "video", href: "https://youtu.be/0iO2uH7ddG0" }],
-      },
-      {
-        name: "R-Type", year: "2022",
-        desc: {
-          fr: "Shoot-em-up coopératif à 4 joueurs en C++ : moteur ECS maison et protocole réseau UDP.",
-          en: "Four-player co-op shoot-em-up in C++: homemade ECS engine and UDP networking.",
-        },
-        tags: ["C++", "Réseau", "SFML"],
+        tech: ["C++", "ECS", "UDP", "SFML"],
         links: [{ kind: "code", href: "https://github.com/VulkreoN/R-Type" }],
       },
       {
-        name: "Arcade", year: "2021",
+        id: "arcade",
+        name: "Arcade",
+        year: "2021",
         desc: {
-          fr: "Borne d'arcade logicielle en C++ : jeux et bibliothèques graphiques (SFML, SDL2, ncurses) chargés dynamiquement en .so, interchangeables à chaud.",
-          en: "Software arcade machine in C++: games and graphics libraries (SFML, SDL2, ncurses) loaded dynamically as .so and swapped at runtime.",
+          fr: "Borne d'arcade logicielle en C++ où jeux et bibliothèques graphiques (SFML, SDL2, ncurses) sont chargés en .so et permutables à chaud via dlopen.",
+          en: "Software arcade engine in C++ where games and graphics backends (SFML, SDL2, ncurses) are loaded dynamically as .so and swapped at runtime via dlopen.",
         },
-        tags: ["C++", "dlopen", "SFML", "SDL2"],
+        tech: ["C++", "dlopen", "SFML", "SDL2", "ncurses"],
         links: [{ kind: "code", href: "https://github.com/VulkreoN/Arcade-Epi" }],
+      },
+      {
+        id: "jobtracker",
+        name: "Job Tracker & AREA",
+        year: "2023 – 2025",
+        desc: {
+          fr: "Deux applis web conteneurisées : suivi de candidatures en Angular 20 + API .NET / PostgreSQL derrière nginx, et AREA (EPITECH), moteur de triggers/actions entre services tiers (Spotify, GitHub…) en microservices TypeScript.",
+          en: "Two containerised web apps: a job application tracker in Angular 20 + .NET / PostgreSQL behind nginx, and AREA (EPITECH), a microservices trigger/action engine linking APIs like Spotify and GitHub.",
+        },
+        tech: ["Angular", ".NET", "TypeScript", "PostgreSQL", "MongoDB", "Docker", "nginx"],
+        links: [{ kind: "code", href: "https://github.com/VulkreoN/Area" }],
       },
     ],
   },
-  skills: {
-    title: { fr: "Compétences", en: "Skills" },
-    lead:  { fr: "Les outils que j'utilise réellement. En surbrillance, ceux que je pratique au quotidien.", en: "The tools I actually use. Highlighted: the ones I work with daily." },
-    groups: [
-      { label: { fr: "Langages", en: "Languages" }, core: ["TypeScript", "C#", "Python"], items: ["TypeScript", "JavaScript", "C#", "Python", "C++", "C", "Java", "Rust", "WebAssembly", "SQL"] },
-      { label: { fr: "Backend & API", en: "Backend & APIs" }, core: [".NET / ASP.NET", "Node.js / Express"], items: [".NET / ASP.NET", "Node.js / Express", "Hono", "Drizzle ORM", "REST", "SSE", "MongoDB", "PostgreSQL", "OAuth2"] },
-      { label: { fr: "Frontend", en: "Frontend" }, core: ["React", "Angular"], items: ["React", "Angular", "Tailwind CSS", "PWA", "HTML / CSS", "Three.js"] },
-      { label: { fr: "IA & Data", en: "AI & Data" }, core: ["PyTorch", "Whisper"], items: ["PyTorch", "Whisper", "TensorFlow", "OpenCV", "MCTS / Self-play"] },
-      { label: { fr: "DevOps & Cloud", en: "DevOps & Cloud" }, core: ["Docker", "Git"], items: ["Docker", "Git", "GitHub Actions", "Jenkins", "CI/CD", "Azure", "AWS", "Kubernetes", "ArgoCD"] },
-      { label: { fr: "Tests & méthodes", en: "Testing & practices" }, core: [], items: ["Vitest", "Playwright", "Jest", "Criterion", { fr: "Tests unitaires", en: "Unit testing" }, { fr: "Revues de code", en: "Code reviews" }, "GitLab issues"] },
+  experience: {
+    title: { fr: "Parcours", en: "Experience" },
+    xpHeading: { fr: "Expériences", en: "Work experience" },
+    eduHeading: { fr: "Formation", en: "Education" },
+    langHeading: { fr: "Langues & distinctions", en: "Languages & honours" },
+    items: [
+      {
+        company: "Medinbox · Toulouse",
+        period: { fr: "Avr – Août 2023", en: "Apr – Aug 2023" },
+        role:   { fr: "Stagiaire R&D IA", en: "AI R&D Intern" },
+        bullets: {
+          fr: [
+            "Pipeline Python (PyTorch + fine-tuning de Whisper) pour transcrire et indexer des vidéos médicales automatiquement.",
+            "Interface web ASP.NET / Angular pour piloter le pipeline, service conteneurisé avec Docker.",
+            "Intégration d'un chatbot métier dédié, présenté à l'ARCH Symposium 2024.",
+          ],
+          en: [
+            "Built a Python pipeline (PyTorch + fine-tuned Whisper) to transcribe and index medical recordings automatically.",
+            "Developed the ASP.NET / Angular web interface exposing the pipeline inside Docker.",
+            "Integrated a domain-specific chatbot presented at the ARCH Symposium 2024.",
+          ],
+        },
+        tech: ["Python", "PyTorch", "Whisper", "ASP.NET", "Angular", "Docker", "GitLab"],
+      },
+      {
+        company: "ISEG · Toulouse",
+        period: { fr: "Mars – Avr 2023", en: "Mar – Apr 2023" },
+        role:   { fr: "Formateur développement web", en: "Web Development Instructor" },
+        bullets: {
+          fr: [
+            "Encadrement d'étudiants pendant un code camp intensif (HTML, CSS, PHP, SQL) jusqu'à la mise en ligne de leur site e-commerce.",
+          ],
+          en: [
+            "Guided students through an intensive HTML, CSS, PHP and SQL code camp through to launching their e-commerce site.",
+          ],
+        },
+        tech: ["HTML", "CSS", "PHP", "SQL"],
+      },
+      {
+        company: "BPCE-IT · Toulouse",
+        period: { fr: "Juil – Déc 2021", en: "Jul – Dec 2021" },
+        role:   { fr: "Stagiaire Full-Stack C# / .NET", en: "Full-Stack C# / .NET Intern" },
+        bullets: {
+          fr: [
+            "Création en autonomie de « Power10 » (C# / .NET / WPF), utilisé chaque jour par le support IT N1 et N2.",
+            "Connexion aux API ServiceNow, AirWatch, Active Directory et SharePoint, recueil du besoin direct et documentation.",
+          ],
+          en: [
+            "Built “Power10” (C# / .NET / WPF) end-to-end on my own, used daily by level 1 and 2 IT support.",
+            "Integrated ServiceNow, AirWatch, Active Directory and SharePoint APIs, gathered user needs and wrote the docs.",
+          ],
+        },
+        tech: ["C#", ".NET", "WPF", "ServiceNow", "Active Directory", "SharePoint"],
+      },
+    ],
+    education: [
+      {
+        school: "EPITECH Toulouse",
+        period: "2020 – 2025",
+        degree: { fr: "Bachelor obtenu + cycle ingénieur (5ᵉ année)", en: "Bachelor's degree + Master cycle (5th year)" },
+        note:   { fr: "5 ans en mode projets : C, C++, systèmes et réseau, puis web, mobile et IA.", en: "5 years of project-based engineering: C, C++, systems and networking, then web, mobile and AI." },
+      },
+      {
+        school: "Shibaura Institute of Technology · Tokyo",
+        period: "2023 – 2024",
+        degree: { fr: "Échange universitaire (1 an)", en: "University exchange (1 year)" },
+        note:   { fr: "Cours d'ingénierie en anglais et vie sur place au Japon.", en: "Engineering coursework in English while living in Tokyo." },
+      },
+    ],
+    langs: [
+      { name: { fr: "Français", en: "French" },    level: { fr: "Natif", en: "Native" } },
+      { name: { fr: "Anglais", en: "English" },    level: { fr: "Professionnel", en: "Professional" } },
+      { name: { fr: "Espagnol", en: "Spanish" },   level: { fr: "B2", en: "B2" } },
+      { name: { fr: "Japonais", en: "Japanese" },  level: { fr: "Conversationnel", en: "Conversational" } },
+      { name: { fr: "CodinGame", en: "CodinGame" }, level: { fr: "Honneurs (6 langages)", en: "Honours (6 languages)" } },
     ],
   },
-  education: {
-    title: { fr: "Formation", en: "Education" },
-    lead:  { fr: "Un Bachelor EPITECH en poche, cinq ans de pédagogie par projets, un an à Tokyo, et un diplôme d'ingénieur en cours de validation.", en: "An EPITECH Bachelor's degree, five years of project-based learning, a year in Tokyo, and an engineering degree being validated." },
-    items: [
-      { school: "CESI", period: { fr: "En cours", en: "In progress" }, degree: { fr: "Diplôme d'ingénieur par VAE", en: "Engineering degree through VAE" }, body: { fr: "Validation des acquis de l'expérience.", en: "Validation of prior experience." }, current: true },
-      { school: "EPITECH Toulouse", period: "2020 – 2025", degree: { fr: "Bachelor obtenu + cycle ingénieur (5ᵉ année)", en: "Bachelor's degree + engineering cycle (5th year)" }, body: { fr: "Cursus intensif par projets : C, C++, systèmes, réseau, puis web, mobile et IA.", en: "Intensive project-based programme: C, C++, systems, networking, then web, mobile and AI." } },
-      { school: "Shibaura Institute of Technology, Tokyo", period: "2023 – 2024", degree: { fr: "Échange universitaire", en: "University exchange" }, body: { fr: "Un an au Japon : cours d'ingénierie en anglais, immersion linguistique.", en: "A year in Japan: engineering courses in English, language immersion." } },
+  stack: {
+    title: { fr: "Stack & Outils", en: "Stack & Tools" },
+    groups: [
+      { cat: { fr: "Langages", en: "Languages" },          tone: "coral",    core: ["TypeScript", "C#", "Python", "Rust"],         more: ["JavaScript", "C++", "C", "Java", "WebAssembly", "SQL"] },
+      { cat: { fr: "Backend & Data", en: "Backend & Data" }, tone: "wisteria", core: [".NET / ASP.NET", "Node.js", "Express", "Hono"], more: ["Drizzle ORM", "PostgreSQL", "MongoDB", "REST", "SSE", "OAuth2"] },
+      { cat: { fr: "Frontend & 3D", en: "Frontend & 3D" }, tone: "cyan",     core: ["React", "Angular", "Three.js"],              more: ["Tailwind CSS", "PWA", "Web Workers", "HTML / CSS"] },
+      { cat: { fr: "IA & Algo", en: "AI & Algorithms" },   tone: "coral",    core: ["PyTorch", "Whisper"],                        more: ["TensorFlow", "OpenCV", "MCTS / Self-play", "AlphaZero"] },
+      { cat: { fr: "Infra & Tests", en: "Infra & Testing" }, tone: "wisteria", core: ["Docker", "Git", "CI/CD"],                  more: ["Kubernetes", "ArgoCD", "GitHub Actions", "Jenkins", "Azure", "AWS", "Vitest", "Playwright", "Jest", "Criterion"] },
     ],
+    toolsTitle: { fr: "Boîte à outils navigateur", en: "Browser tools" },
+    toolsDesc:  { fr: "18 utilitaires sans serveur que j'utilise au quotidien : PDF, OCR, SQLite, vidéo/audio, QR, Mermaid et l'éditeur de save Isaac Rep+.", en: "18 serverless browser utilities I use daily: PDF, OCR, SQLite, video/audio, QR, Mermaid, and the Isaac Rep+ save editor." },
+    isaacBtn:   { fr: "Isaac Rep+ Save Editor", en: "Isaac Rep+ Save Editor" },
+    allToolsBtn:{ fr: "Voir les 18 outils", en: "Browse all 18 tools" },
   },
   contact: {
-    title: { fr: "On en parle ?", en: "Let's talk." },
-    lead:  { fr: "Je suis disponible immédiatement, où que soit le poste. Un mail suffit.", en: "I'm available right away, wherever the role is. An email is all it takes." },
-  },
-  footer: {
-    tools: { fr: "Daily Tools", en: "Daily Tools" },
+    title: { fr: "Contact", en: "Contact" },
+    note: {
+      fr: "Disponible immédiatement pour un CDI en Full-Stack ou IA — Toulouse, full remote ou mobilité partout en France / étranger. Permis B véhiculé.",
+      en: "Available immediately for a full-time Full-Stack or AI role — Toulouse, remote, or open to relocate anywhere.",
+    },
   },
 };
 
 // ---------------------------------------------------------------------------
 
 const $ = (sel, root = document) => root.querySelector(sel);
-const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-const t = (v, lang) => (v && typeof v === "object" && !Array.isArray(v) ? v[lang] : v);
-const get = (path) => path.split(".").reduce((o, k) => (o ? o[k] : undefined), I18N);
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const loc = (v, l) => (v && typeof v === "object" && !Array.isArray(v) ? v[l] : v);
+const byPath = (p) => p.split(".").reduce((o, k) => (o ? o[k] : undefined), DATA);
 
 let lang = (() => {
   try {
     const saved = localStorage.getItem("lang");
     if (saved === "fr" || saved === "en") return saved;
   } catch {}
-  return navigator.language && navigator.language.startsWith("fr") ? "fr" : "en";
+  return navigator.language && navigator.language.toLowerCase().startsWith("fr") ? "fr" : "en";
 })();
 
-function renderStatic() {
-  document.querySelectorAll("[data-i18n]").forEach((el) => {
-    const v = get(el.dataset.i18n);
-    if (v !== undefined) el.innerHTML = t(v, lang);
+let activeStation = "overview";
+let activeProjectId = "mydexpogo";
+let cvMode = false;
+let world = null;
+
+const currentTheme = () => (document.documentElement.dataset.theme === "light" ? "light" : "dark");
+
+// ---------- Render Station Drawer Contents ----------
+function renderProjectsHtml() {
+  const P = DATA.projects;
+  return `
+    <div class="proj-list">
+      ${P.items.map((p) => {
+        const active = p.id === activeProjectId;
+        const linksHtml = (p.links || []).map((l) => `
+          <a href="${esc(l.href)}" ${l.internal ? "" : 'target="_blank" rel="noopener"'}>${esc(loc(P.links[l.kind], lang))}</a>
+        `).join("");
+        return `
+          <article class="proj-item ${active ? "is-active" : ""}" data-proj-id="${esc(p.id)}">
+            <button type="button" class="proj-trigger" aria-expanded="${active}" data-open-proj="${esc(p.id)}">
+              <span class="proj-dot" aria-hidden="true"></span>
+              <span class="proj-title-wrap">
+                <span class="proj-name">${esc(p.name)}</span>
+                ${p.status ? `<span class="proj-badge ${p.badgeTone || ""}">${esc(loc(p.status, lang))}</span>` : ""}
+              </span>
+              <span class="proj-year">${esc(p.year)}</span>
+            </button>
+            <div class="proj-panel">
+              <p class="proj-desc">${esc(loc(p.desc, lang))}</p>
+              ${p.spec ? `<div class="proj-spec">${esc(loc(p.spec, lang))}</div>` : ""}
+              <div class="chip-row">${p.tech.map((g) => `<span class="chip">${esc(g)}</span>`).join("")}</div>
+              ${linksHtml ? `<div class="link-row">${linksHtml}</div>` : ""}
+            </div>
+          </article>
+        `;
+      }).join("")}
+    </div>
+  `;
+}
+
+function renderExperienceHtml() {
+  const E = DATA.experience;
+  return `
+    <div class="sub-heading">${esc(loc(E.xpHeading, lang))}</div>
+    <div class="entry-list">
+      ${E.items.map((x) => `
+        <article class="entry">
+          <div class="entry-top">
+            <h3 class="entry-title">${esc(loc(x.role, lang))}</h3>
+            <span class="entry-meta">${esc(loc(x.period, lang))}</span>
+          </div>
+          <div class="entry-org">${esc(x.company)}</div>
+          <ul class="entry-bullets">${x.bullets[lang].map((b) => `<li>${esc(b)}</li>`).join("")}</ul>
+          <div class="chip-row">${x.tech.map((g) => `<span class="chip">${esc(g)}</span>`).join("")}</div>
+        </article>
+      `).join("")}
+    </div>
+
+    <div class="sub-heading">${esc(loc(E.eduHeading, lang))}</div>
+    <div class="entry-list">
+      ${E.education.map((ed) => `
+        <article class="entry">
+          <div class="entry-top">
+            <h3 class="entry-title">${esc(ed.school)}</h3>
+            <span class="entry-meta">${esc(ed.period)}</span>
+          </div>
+          <div class="entry-org">${esc(loc(ed.degree, lang))}</div>
+          <p class="proj-desc">${esc(loc(ed.note, lang))}</p>
+        </article>
+      `).join("")}
+    </div>
+
+    <div class="sub-heading">${esc(loc(E.langHeading, lang))}</div>
+    <div class="langs-grid">
+      ${E.langs.map((l) => `
+        <div class="lang-box">
+          <strong>${esc(loc(l.name, lang))}</strong>
+          <span>${esc(loc(l.level, lang))}</span>
+        </div>
+      `).join("")}
+    </div>
+  `;
+}
+
+function renderStackHtml() {
+  const S = DATA.stack;
+  return `
+    ${S.groups.map((g) => `
+      <div class="stack-group">
+        <div class="stack-cat">${esc(loc(g.cat, lang))}</div>
+        <div class="chip-row">
+          ${g.core.map((c) => `<span class="chip is-core-${g.tone}">${esc(c)}</span>`).join("")}
+          ${g.more.map((c) => `<span class="chip">${esc(c)}</span>`).join("")}
+        </div>
+      </div>
+    `).join("")}
+
+    <div class="tools-callout">
+      <strong>${esc(loc(S.toolsTitle, lang))}</strong>
+      <p>${esc(loc(S.toolsDesc, lang))}</p>
+      <div class="hero-actions" style="padding-top:2px">
+        <a class="btn btn-primary" href="tools/isaac/">${esc(loc(S.isaacBtn, lang))}</a>
+        <a class="btn btn-outline" href="tools/">${esc(loc(S.allToolsBtn, lang))}</a>
+      </div>
+    </div>
+  `;
+}
+
+function renderContactHtml() {
+  const cvHref = lang === "fr" ? "CV_Hakim_REDJEM_Fullstack_IA_FR.pdf" : "CV_Hakim_REDJEM_Fullstack_AI_EN.pdf";
+  return `
+    <p class="contact-note">${esc(loc(DATA.contact.note, lang))}</p>
+    <a class="contact-mail" href="mailto:hakim.redjem@epitech.eu">hakim.redjem@epitech.eu</a>
+    <div class="link-row">
+      <a href="https://github.com/vulkreon" target="_blank" rel="noopener">GitHub</a>
+      <a href="https://www.linkedin.com/in/hakim-redjem" target="_blank" rel="noopener">LinkedIn</a>
+      <a href="tel:+33789589518">+33 7 89 58 95 18</a>
+    </div>
+    <div class="hero-actions">
+      <a class="btn btn-primary" href="${cvHref}" download>${esc(loc(DATA.hero.cta_cv, lang))}</a>
+      <a class="btn btn-outline" href="tools/">${esc(loc(DATA.nav.tools, lang))}</a>
+    </div>
+  `;
+}
+
+function renderDrawer() {
+  const drawer = $("#station-drawer");
+  if (activeStation === "overview" || cvMode) {
+    drawer.classList.remove("is-open");
+    drawer.setAttribute("aria-hidden", "true");
+    document.body.classList.remove("has-drawer");
+    return;
+  }
+
+  const titles = {
+    projects: DATA.projects.title,
+    experience: DATA.experience.title,
+    stack: DATA.stack.title,
+    contact: DATA.contact.title,
+  };
+  $("#drawer-title").textContent = loc(titles[activeStation], lang);
+
+  const body = $("#drawer-body");
+  if (activeStation === "projects") body.innerHTML = renderProjectsHtml();
+  else if (activeStation === "experience") body.innerHTML = renderExperienceHtml();
+  else if (activeStation === "stack") body.innerHTML = renderStackHtml();
+  else if (activeStation === "contact") body.innerHTML = renderContactHtml();
+
+  body.scrollTop = 0;
+  drawer.classList.add("is-open");
+  drawer.setAttribute("aria-hidden", "false");
+  document.body.classList.add("has-drawer");
+}
+
+function renderCvView() {
+  const cvHref = lang === "fr" ? "CV_Hakim_REDJEM_Fullstack_IA_FR.pdf" : "CV_Hakim_REDJEM_Fullstack_AI_EN.pdf";
+  $("#cv-sheet").innerHTML = `
+    <section class="cv-header">
+      <h1>Hakim Redjem</h1>
+      <p class="hero-role">${esc(loc(DATA.hero.role, lang))}</p>
+      <p class="contact-note">${esc(loc(DATA.hero.intro, lang))}</p>
+      <div class="hero-actions">
+        <a class="btn btn-primary" href="${cvHref}" download>${esc(loc(DATA.hero.cta_cv, lang))}</a>
+        <a class="btn btn-outline" href="mailto:hakim.redjem@epitech.eu">hakim.redjem@epitech.eu</a>
+        <a class="btn btn-outline" href="https://github.com/vulkreon" target="_blank" rel="noopener">GitHub</a>
+        <a class="btn btn-outline" href="https://www.linkedin.com/in/hakim-redjem" target="_blank" rel="noopener">LinkedIn</a>
+      </div>
+    </section>
+
+    <section class="cv-section">
+      <h2>${esc(loc(DATA.projects.title, lang))}</h2>
+      <div class="cv-grid-2">
+        ${DATA.projects.items.map((p) => `
+          <article class="cv-card">
+            <div class="entry-top">
+              <h3 class="entry-title">${esc(p.name)}</h3>
+              <span class="entry-meta">${esc(p.year)}</span>
+            </div>
+            <p class="proj-desc">${esc(loc(p.desc, lang))}</p>
+            <div class="chip-row">${p.tech.map((g) => `<span class="chip">${esc(g)}</span>`).join("")}</div>
+            ${p.links?.length ? `<div class="link-row">${p.links.map((l) => `<a href="${esc(l.href)}" ${l.internal ? "" : 'target="_blank" rel="noopener"'}>${esc(loc(DATA.projects.links[l.kind], lang))}</a>`).join("")}</div>` : ""}
+          </article>
+        `).join("")}
+      </div>
+    </section>
+
+    <section class="cv-section">
+      <h2>${esc(loc(DATA.experience.title, lang))}</h2>
+      ${renderExperienceHtml()}
+    </section>
+
+    <section class="cv-section">
+      <h2>${esc(loc(DATA.stack.title, lang))}</h2>
+      ${renderStackHtml()}
+    </section>
+
+    <section class="cv-section">
+      <h2>${esc(loc(DATA.contact.title, lang))}</h2>
+      ${renderContactHtml()}
+    </section>
+  `;
+}
+
+// ---------- Waypoints Layer ----------
+const waypointEls = new Map();
+let lastWaypoints = [];
+function buildWaypoints() {
+  const layer = $("#waypoints-layer");
+  layer.innerHTML = "";
+  waypointEls.clear();
+  for (const [id, cfg] of Object.entries(DATA.waypoints)) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "waypoint-pin";
+    btn.dataset.station = id;
+    btn.dataset.tone = cfg.tone;
+    btn.innerHTML = `<span class="waypoint-dot" aria-hidden="true"></span><span>${esc(loc(cfg.label, lang))}</span>`;
+    layer.appendChild(btn);
+    waypointEls.set(id, btn);
+  }
+  if (lastWaypoints.length) positionWaypoints(lastWaypoints);
+}
+
+function positionWaypoints(list) {
+  lastWaypoints = list;
+  for (const item of list) {
+    const el = waypointEls.get(item.id);
+    if (!el) continue;
+    el.style.display = item.visible ? "inline-flex" : "none";
+    el.style.left = `${item.x.toFixed(1)}px`;
+    el.style.top = `${item.y.toFixed(1)}px`;
+  }
+}
+
+// ---------- Navigation & Mode State ----------
+function updateNavActive() {
+  document.querySelectorAll("[data-station]").forEach((el) => {
+    if (el.classList.contains("nav-btn") || el.parentElement?.id === "mobile-dock") {
+      el.classList.toggle("is-active", !cvMode && el.dataset.station === activeStation);
+    }
   });
 }
 
-function renderExperience() {
-  $("#experience-list").innerHTML = I18N.experience.items.map((x) => `
-    <li class="xp">
-      <div class="xp-when">
-        <span class="xp-period">${esc(t(x.period, lang))}</span>
-        <span class="xp-company">${esc(x.company)}</span>
-      </div>
-      <div>
-        <h3 class="xp-role">${esc(t(x.role, lang))}</h3>
-        <ul class="xp-bullets">${x.bullets[lang].map((b) => `<li>${esc(b)}</li>`).join("")}</ul>
-        <div class="xp-tags">${x.tags.map((g) => `<span class="tag">${esc(g)}</span>`).join("")}</div>
-      </div>
-    </li>`).join("");
+function openStation(station) {
+  if (cvMode) setCvMode(false);
+  activeStation = station;
+  if (world) world.setStation(station);
+  updateNavActive();
+  renderDrawer();
 }
 
-const ARCH = {
-  evascrim: {
-    fr: `
-      <div class="arch" aria-label="Architecture multi-tenant">
-        <div class="arch-row">
-          <div class="arch-node">toulouse.evascrim.com</div>
-          <div class="arch-node">paris.evascrim.com</div>
-          <div class="arch-node">…</div>
-        </div>
-        <div class="arch-link">↓ DNS wildcard · hostname → tenant</div>
-        <div class="arch-row"><div class="arch-node is-hub">Express API + bot Discord<small>une seule instance</small></div></div>
-        <div class="arch-link">↓ modèles injectés par tenant</div>
-        <div class="arch-row">
-          <div class="arch-node">MongoDB<small>toulouse</small></div>
-          <div class="arch-node">MongoDB<small>paris</small></div>
-          <div class="arch-node">MongoDB<small>…</small></div>
-        </div>
-      </div>`,
-    en: `
-      <div class="arch" aria-label="Multi-tenant architecture">
-        <div class="arch-row">
-          <div class="arch-node">toulouse.evascrim.com</div>
-          <div class="arch-node">paris.evascrim.com</div>
-          <div class="arch-node">…</div>
-        </div>
-        <div class="arch-link">↓ wildcard DNS · hostname → tenant</div>
-        <div class="arch-row"><div class="arch-node is-hub">Express API + Discord bot<small>single instance</small></div></div>
-        <div class="arch-link">↓ per-tenant models injected</div>
-        <div class="arch-row">
-          <div class="arch-node">MongoDB<small>toulouse</small></div>
-          <div class="arch-node">MongoDB<small>paris</small></div>
-          <div class="arch-node">MongoDB<small>…</small></div>
-        </div>
-      </div>`,
-  },
-  mydexpogo: {
-    fr: `
-      <div class="arch" aria-label="Architecture MyDexPoGo">
-        <div class="arch-row">
-          <div class="arch-node">React 19 PWA<small>hors-ligne · IndexedDB</small></div>
-          <div class="arch-node">Moteur PvP Rust → WASM<small>3v3 temps réel · AlphaZero · Show 6 Nash</small></div>
-        </div>
-        <div class="arch-link">↕ Caddy HTTPS · REST · SSE · Web Push</div>
-        <div class="arch-row"><div class="arch-node is-hub">API Hono + Drizzle<small>Docker · Kubernetes · ArgoCD</small></div></div>
-        <div class="arch-link">↓ données &amp; jobs planifiés</div>
-        <div class="arch-row">
-          <div class="arch-node">PostgreSQL 17<small>comptes · listes · amis</small></div>
-          <div class="arch-node">Pipeline data<small>PokeMiners · Leek Duck · PvPoke</small></div>
-        </div>
-      </div>`,
-    en: `
-      <div class="arch" aria-label="MyDexPoGo architecture">
-        <div class="arch-row">
-          <div class="arch-node">React 19 PWA<small>offline · IndexedDB</small></div>
-          <div class="arch-node">Rust → WASM PvP engine<small>live 3v3 · AlphaZero · Show 6 Nash</small></div>
-        </div>
-        <div class="arch-link">↕ Caddy HTTPS · REST · SSE · Web Push</div>
-        <div class="arch-row"><div class="arch-node is-hub">Hono API + Drizzle<small>Docker · Kubernetes · ArgoCD</small></div></div>
-        <div class="arch-link">↓ data &amp; scheduled jobs</div>
-        <div class="arch-row">
-          <div class="arch-node">PostgreSQL 17<small>accounts · lists · friends</small></div>
-          <div class="arch-node">Data pipeline<small>PokeMiners · Leek Duck · PvPoke</small></div>
-        </div>
-      </div>`,
-  },
-};
+function setCvMode(on) {
+  cvMode = !!on;
+  document.body.classList.toggle("is-cv-mode", cvMode);
+  document.body.classList.toggle("is-3d-mode", !cvMode);
+  $("#cv-view").hidden = !cvMode;
+  $("#world-stage").hidden = cvMode;
+  $("#hero-hud").hidden = cvMode;
+  if (world) world.setPaused(cvMode);
 
-function renderProjects() {
-  const P = I18N.projects;
-  $("#projects-list").innerHTML = P.items.map((p) => {
-    const cls = ["project", p.featured && "is-featured", p.wide && "is-wide"].filter(Boolean).join(" ");
-    const badge = p.badge === "live" ? `<span class="project-badge">● ${t(P.live, lang)}</span>`
-                : p.badge === "award" ? `<span class="project-badge is-award">🏆 ${lang === "fr" ? "1ᵉʳ prix" : "1st prize"}</span>` : "";
-    const links = p.links.map((l) => `<a href="${esc(l.href)}" target="_blank" rel="noopener">${esc(t(P[l.kind], lang))}</a>`).join("");
-    const body = `
-      <p class="project-desc">${esc(t(p.desc, lang))}</p>
-      ${p.arch ? ARCH[p.arch][lang] : ""}`;
-    return `
-      <article class="${cls}">
-        <div class="project-head">
-          <h3 class="project-name">${esc(p.name)}</h3>
-          <span class="project-year">${esc(p.year)}</span>
-        </div>
-        ${badge}
-        ${p.featured ? `<div class="project-body">${body}</div>` : body}
-        <div class="project-tags">${p.tags.map((g) => `<span class="tag">${esc(g)}</span>`).join("")}</div>
-        ${links ? `<div class="project-links">${links}</div>` : ""}
-      </article>`;
-  }).join("");
-}
+  const btn = $("#btn-cv-mode");
+  btn.textContent = loc(cvMode ? DATA.nav.sceneMode : DATA.nav.cvMode, lang);
+  btn.classList.toggle("is-active", cvMode);
 
-function renderSkills() {
-  $("#skills-list").innerHTML = I18N.skills.groups.map((g) => `
-    <div class="skill-group">
-      <h3>${esc(t(g.label, lang))}</h3>
-      <ul class="skill-list">${g.items.map((s) => {
-        const label = t(s, lang);
-        return `<li class="${g.core.includes(s) ? "is-core" : ""}">${esc(label)}</li>`;
-      }).join("")}</ul>
-    </div>`).join("");
-}
-
-function renderEducation() {
-  $("#education-list").innerHTML = I18N.education.items.map((e) => `
-    <li class="${e.current ? "is-current" : ""}">
-      <span class="edu-period">${esc(t(e.period, lang))}</span>
-      <span class="edu-school">${esc(e.school)}</span>
-      <span class="edu-degree">${esc(t(e.degree, lang))}</span>
-      <span class="edu-body">${esc(t(e.body, lang))}</span>
-    </li>`).join("");
+  if (cvMode) {
+    renderCvView();
+    window.scrollTo({ top: 0 });
+  }
+  updateNavActive();
+  renderDrawer();
 }
 
 function renderAll() {
   document.documentElement.lang = lang;
-  document.title = lang === "fr" ? "Hakim Redjem — Développeur Full-Stack / IA" : "Hakim Redjem — Full-Stack / AI Developer";
+  document.title = lang === "fr"
+    ? "Hakim Redjem — Développeur Full-Stack & IA"
+    : "Hakim Redjem — Full-Stack & AI Developer";
   $("#cv-link").href = lang === "fr" ? "CV_Hakim_REDJEM_Fullstack_IA_FR.pdf" : "CV_Hakim_REDJEM_Fullstack_AI_EN.pdf";
-  document.querySelectorAll(".lang button").forEach((b) => b.classList.toggle("is-active", b.dataset.lang === lang));
-  renderStatic();
-  renderExperience();
-  renderProjects();
-  renderSkills();
-  renderEducation();
+
+  document.querySelectorAll("[data-i18n]").forEach((el) => {
+    const v = byPath(el.dataset.i18n);
+    if (v !== undefined) el.textContent = loc(v, lang);
+  });
+
+  document.querySelectorAll(".lang button").forEach((b) => {
+    b.classList.toggle("is-active", b.dataset.lang === lang);
+    b.setAttribute("aria-pressed", String(b.dataset.lang === lang));
+  });
+
+  $("#btn-cv-mode").textContent = loc(cvMode ? DATA.nav.sceneMode : DATA.nav.cvMode, lang);
+  buildWaypoints();
+  updateNavActive();
+  renderDrawer();
+  if (cvMode) renderCvView();
 }
+
+// ---------- Events ----------
+document.addEventListener("click", (e) => {
+  const projBtn = e.target.closest("[data-open-proj]");
+  if (projBtn) {
+    activeProjectId = projBtn.dataset.openProj;
+    $("#drawer-body").innerHTML = renderProjectsHtml();
+    return;
+  }
+
+  const stBtn = e.target.closest("[data-station]");
+  if (stBtn) {
+    openStation(stBtn.dataset.station);
+    return;
+  }
+});
+
+$("#btn-home").addEventListener("click", () => {
+  if (cvMode) setCvMode(false);
+  openStation("overview");
+});
+
+$("#btn-drawer-close").addEventListener("click", () => openStation("overview"));
+$("#btn-cv-mode").addEventListener("click", () => setCvMode(!cvMode));
 
 document.querySelectorAll(".lang button").forEach((b) => {
   b.addEventListener("click", () => {
@@ -364,15 +586,58 @@ document.querySelectorAll(".lang button").forEach((b) => {
   });
 });
 
-// Theme: explicit choice wins over the system preference; stored in localStorage.
-const themeBtn = $("#theme-toggle");
-const systemDark = () => window.matchMedia("(prefers-color-scheme: dark)").matches;
-const currentTheme = () => document.documentElement.dataset.theme || (systemDark() ? "dark" : "light");
-themeBtn.addEventListener("click", () => {
+$("#theme-toggle").addEventListener("click", () => {
   const next = currentTheme() === "dark" ? "light" : "dark";
   document.documentElement.dataset.theme = next;
   try { localStorage.setItem("theme", next); } catch {}
+  if (world) world.setTheme(next);
 });
 
-$("#year").textContent = new Date().getFullYear();
+window.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && !cvMode && activeStation !== "overview") {
+    openStation("overview");
+  }
+});
+
+// ---------- Boot ----------
+document.body.classList.add("is-3d-mode");
 renderAll();
+
+const canvas = $("#world-canvas");
+const loaderEl = $("#world-loader");
+const loaderFill = $("#loader-fill");
+const loaderPct = $("#loader-pct");
+
+world = canvas ? createTokyoWorld(canvas, {
+  initialTheme: currentTheme(),
+  onSelectStation: (st) => {
+    activeStation = st;
+    updateNavActive();
+    renderDrawer();
+  },
+  onHoverStation: (st) => {
+    for (const [id, el] of waypointEls.entries()) {
+      el.classList.toggle("is-hovered", id === st);
+    }
+  },
+  onWaypointsFrame: positionWaypoints,
+  onLoadProgress: (pct) => {
+    if (loaderFill) loaderFill.style.width = `${pct}%`;
+    if (loaderPct) loaderPct.textContent = `${pct}%`;
+  },
+  onLoadReady: () => {
+    if (loaderFill) loaderFill.style.width = "100%";
+    if (loaderPct) loaderPct.textContent = "100%";
+    if (loaderEl) loaderEl.classList.add("is-done");
+  },
+  onLoadError: () => {
+    if (loaderEl) loaderEl.classList.add("is-done");
+    setCvMode(true);
+  },
+}) : null;
+
+// Automatic graceful fallback to Classic CV view if WebGL is unavailable
+if (!world) {
+  if (loaderEl) loaderEl.classList.add("is-done");
+  setCvMode(true);
+}

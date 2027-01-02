@@ -147,16 +147,17 @@ export function initToolPage({ title = "", isHub = false } = {}) {
   header.innerHTML = `
     <div class="topbar-inner">
       <nav class="crumb" aria-label="Fil d'Ariane">
-        <a href="${rootPrefix}/" class="brand-mark" title="Retour au portfolio">H</a>
-        <a href="${rootPrefix}/">Portfolio</a>
+        <a href="${rootPrefix}/" style="display:inline-flex;align-items:center;gap:9px">
+          <span class="brand-seal" aria-hidden="true"></span>
+          <span>Hakim Redjem</span>
+        </a>
         <span class="crumb-sep">/</span>
         ${isHub ? `<span class="crumb-cur">Daily Tools</span>` : `<a href="${hubHref}">Daily Tools</a><span class="crumb-sep">/</span><span class="crumb-cur">${esc(title)}</span>`}
       </nav>
       <div class="topbar-right">
-        <span class="pill-local" title="Tout tourne dans votre navigateur : aucun fichier n'est envoyé sur un serveur">100 % local</span>
         <button type="button" class="theme-toggle" id="theme-toggle" aria-label="Changer de thème">
-          <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
-          <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+          <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+          <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
         </button>
       </div>
     </div>`;
@@ -164,9 +165,7 @@ export function initToolPage({ title = "", isHub = false } = {}) {
 
   const footer = document.createElement("footer");
   footer.className = "tool-footer";
-  footer.innerHTML = `
-    <span>Traitement 100 % côté client — aucun upload, aucun tracker.</span>
-    <span><a href="${hubHref}">Daily Tools</a> · <a href="${rootPrefix}/">Hakim Redjem</a></span>`;
+  footer.innerHTML = `<span><a href="${hubHref}">Daily Tools</a> · <a href="${rootPrefix}/">Hakim Redjem</a></span>`;
   document.body.append(footer);
 
   const systemDark = () => window.matchMedia("(prefers-color-scheme: dark)").matches;
